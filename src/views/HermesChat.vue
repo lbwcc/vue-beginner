@@ -60,7 +60,18 @@
             <!-- AI 回复 -->
             <div v-else-if="item.role === 'assistant'" class="message-row is-assistant" v-reveal="{ y: 10, duration: 0.26, scroll: true, start: 'top 96%' }">
               <div class="bubble ai-bubble">
-                <!-- 思考过程 -->
+                <!-- 模型推理过程 -->
+                <div v-if="item.reasoning" class="reasoning-section">
+                  <div class="reasoning-toggle" @click="item.reasoningExpanded = !item.reasoningExpanded">
+                    {{ item.reasoningExpanded ? '▼' : '▶' }}
+                    <template v-if="item.id === streamingMessageId && !item.content">
+                      正在思考<span class="loading-dots"><span class="dot">.</span><span class="dot">.</span><span class="dot">.</span></span>
+                    </template>
+                    <template v-else>思考过程</template>
+                  </div>
+                  <div v-if="item.reasoningExpanded" class="reasoning-content">{{ item.reasoning }}</div>
+                </div>
+                <!-- 工具调用 -->
                 <template v-if="item.thinking && item.thinking.length > 0">
                   <div class="thinking-section" @click="item.thinkingExpanded = !item.thinkingExpanded">
                     <span class="thinking-toggle">
@@ -80,24 +91,20 @@
                     </div>
                   </div>
                 </template>
+                <!-- 生成中的实时状态 -->
+                <template v-if="item.id === streamingMessageId">
+                  <div v-if="currentThinking" class="thinking-section inline-thinking">
+                    <span class="thinking-label">{{ getThinkingLabel(currentThinking) }}</span>
+                    <span class="thinking-content">{{ getThinkingContent(currentThinking) }}</span>
+                  </div>
+                  <span v-else-if="!item.content && !item.reasoning" class="loading-dots">Hermes 正在思考<span class="dot">.</span><span class="dot">.</span><span class="dot">.</span></span>
+                </template>
                 <!-- AI 回复内容 -->
                 <div class="ai-text" v-html="renderMarkdown(item.content || '')" />
+                <div v-if="item.stopped" class="stopped-tip">已停止生成</div>
               </div>
             </div>
           </template>
-
-          <!-- 加载中 -->
-          <div v-if="loading" class="message-row is-assistant">
-            <div class="bubble ai-bubble">
-              <template v-if="currentThinking">
-                <div class="thinking-section inline-thinking">
-                  <span class="thinking-label">{{ getThinkingLabel(currentThinking) }}</span>
-                  <span class="thinking-content">{{ getThinkingContent(currentThinking) }}</span>
-                </div>
-              </template>
-              <span v-else class="loading-dots">Hermes 正在思考<span class="dot">.</span><span class="dot">.</span><span class="dot">.</span></span>
-            </div>
-          </div>
         </div>
 
         <!-- 输入区 -->
@@ -113,9 +120,18 @@
           />
           <div class="composer-actions">
             <el-button
+              v-if="loading"
+              class="primary-btn"
+              type="danger"
+              plain
+              @click="stopGeneration"
+            >
+              停止
+            </el-button>
+            <el-button
+              v-else
               class="primary-btn"
               type="primary"
-              :loading="loading"
               :disabled="!inputText.trim()"
               @click="sendMessage"
             >
@@ -145,6 +161,7 @@ const messageListRef = ref(null)
 const sessions = ref([])          // {id, title, createTime, updateTime}
 const currentSessionId = ref(null)
 const currentThinking = ref(null) // 当前思考过程
+const streamingMessageId = ref(null) // 正在生成的 assistant 消息 ID
 
 // 消息列表（含特殊字段用于渲染）
 const messages = ref([])
@@ -181,6 +198,7 @@ const handleNewSession = async () => {
 }
 
 const switchSession = async (session) => {
+  stopGeneration()
   currentSessionId.value = session.id
   messages.value = []
   currentThinking.value = null
@@ -214,6 +232,7 @@ const handleDeleteSession = async (session) => {
     await deleteSession(session.id)
     sessions.value = sessions.value.filter((s) => s.id !== session.id)
     if (currentSessionId.value === session.id) {
+      stopGeneration()
       currentSessionId.value = null
       messages.value = []
     }
@@ -224,6 +243,7 @@ const handleDeleteSession = async (session) => {
 }
 
 const clearCurrentChat = () => {
+  stopGeneration()
   messages.value = []
   currentThinking.value = null
   scrollToBottom()
@@ -287,12 +307,26 @@ const sendMessage = async () => {
     content: '',
     thinking: [],
     thinkingExpanded: true,
+    reasoning: '',
+    reasoningExpanded: true,
+    stopped: false,
   }
   messages.value.push(assistantMsg)
+  streamingMessageId.value = assistantMessageId
   scrollToBottom()
 
   let fullText = ''
+  let reasoningText = ''
   let currentToolName = null
+
+  const finishStream = () => {
+    // 旧请求的回调晚到时，不影响已开始的新请求
+    if (streamingMessageId.value !== assistantMessageId) return
+    loading.value = false
+    currentThinking.value = null
+    streamingMessageId.value = null
+    abortController = null
+  }
 
   abortController = hermesStreamChat({
     messages: [...historyMessages, { role: 'user', content }],
@@ -306,15 +340,25 @@ const sendMessage = async () => {
       }
     },
     onText: (text) => {
+      const isFirstText = !fullText
       fullText += text
       updateMessageById(assistantMessageId, (message) => ({
         ...message,
         content: fullText,
+        // 正文开始输出后自动收起推理过程
+        reasoningExpanded: isFirstText ? false : message.reasoningExpanded,
       }))
       scrollToBottom()
     },
     onThinking: (payload) => {
-      if (payload.type === 'tool_call') {
+      if (payload.type === 'reasoning') {
+        reasoningText += payload.content || ''
+        updateMessageById(assistantMessageId, (message) => ({
+          ...message,
+          reasoning: reasoningText,
+        }))
+        scrollToBottom()
+      } else if (payload.type === 'tool_call') {
         currentToolName = payload.tool
         currentThinking.value = appendThinkingEntry(assistantMessageId, {
           type: 'tool_call',
@@ -333,20 +377,28 @@ const sendMessage = async () => {
       }
     },
     onDone: () => {
-      loading.value = false
-      currentThinking.value = null
+      finishStream()
+      updateMessageById(assistantMessageId, { reasoningExpanded: false })
       scrollToBottom()
     },
     onError: (err) => {
-      loading.value = false
-      currentThinking.value = null
+      finishStream()
       updateMessageById(assistantMessageId, (message) => ({
         ...message,
         content: `错误: ${err.message}`,
       }))
       ElMessage.error(err.message || '请求失败')
     },
+    onAbort: () => {
+      finishStream()
+      updateMessageById(assistantMessageId, { stopped: true, reasoningExpanded: false })
+    },
   })
+}
+
+// 停止生成：中断 SSE 请求，后端会随之断开上游并保存已生成内容
+const stopGeneration = () => {
+  if (abortController) abortController.abort()
 }
 
 // ── 工具方法 ─────────────────────────────────────────
@@ -577,6 +629,40 @@ const renderMarkdown = (text) => {
   background: #fffbeb;
   border-color: #fef3c7;
   margin-bottom: 6px;
+}
+
+.reasoning-section {
+  margin-bottom: 8px;
+  border: 1px solid #e5e7eb;
+  border-radius: 8px;
+  background: #f5f3ff;
+  overflow: hidden;
+}
+
+.reasoning-toggle {
+  padding: 6px 10px;
+  font-size: 12px;
+  color: #6d28d9;
+  cursor: pointer;
+  user-select: none;
+}
+
+.reasoning-content {
+  padding: 6px 10px 8px;
+  max-height: 220px;
+  overflow-y: auto;
+  font-size: 12px;
+  line-height: 1.6;
+  color: #6b7280;
+  white-space: pre-wrap;
+  word-break: break-word;
+  border-top: 1px solid #ede9fe;
+}
+
+.stopped-tip {
+  margin-top: 6px;
+  font-size: 12px;
+  color: #9ca3af;
 }
 
 .ai-text :deep(p) {

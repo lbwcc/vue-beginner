@@ -303,24 +303,44 @@ function newChat() {
   inputText.value = ''
 }
 
+let localMsgSeq = 0
+const nextLocalId = () => `local-${Date.now()}-${++localMsgSeq}`
+
 async function sendMessage() {
-  if (!inputText.trim()) return
+  const content = inputText.value.trim()
+  if (!content || chatLoading.value) return
 
-  const userMessage = { role: 'user', content: inputText.trim() }
-  messages.push(userMessage)
+  messages.value.push({ id: nextLocalId(), role: 'user', content })
   inputText.value = ''
+  chatLoading.value = true
+  scrollToBottom()
 
+  const sessionIdAtSend = currentSessionId.value
   try {
-    hermesStreamChat({
-      messages,
-      onThinking: handleThinking,
-      onText: handleText,
-      onDone: handleDone,
-      onError: handleError,
-    })
+    const res = await agentChat(content, sessionIdAtSend)
+    // 等待期间用户切换了会话，丢弃这次回复
+    if (currentSessionId.value !== sessionIdAtSend) return
+    if (res.data?.code === 200) {
+      const data = res.data.data || {}
+      messages.value.push({
+        id: nextLocalId(),
+        role: 'assistant',
+        content: data.content || '',
+        _toolCallsSummary: data.toolCallsSummary || []
+      })
+      if (!sessionIdAtSend && data.sessionId) {
+        currentSessionId.value = data.sessionId
+        await loadSessions()
+      }
+    } else {
+      ElMessage.error(res.data?.message || '对话出错，请稍后重试')
+    }
   } catch (err) {
     console.error('[UI] Failed to send message:', err)
     ElMessage.error('发送消息失败，请检查网络连接')
+  } finally {
+    chatLoading.value = false
+    scrollToBottom()
   }
 }
 
@@ -448,29 +468,6 @@ function formatDate(dt) {
   return String(dt).replace('T', ' ').substring(0, 16)
 }
 
-// ── 处理函数 ─────────────────────────────────────────────────────────────────
-
-const handleThinking = (data) => {
-  console.debug('[UI] Thinking event received:', data)
-  chatLoading.value = true
-}
-
-const handleText = (text) => {
-  console.debug('[UI] Text event received:', text)
-  messages.push({ role: 'assistant', content: text })
-  chatLoading.value = false
-}
-
-const handleDone = () => {
-  console.debug('[UI] Done event received')
-  chatLoading.value = false
-}
-
-const handleError = (error) => {
-  console.error('[UI] Error event received:', error)
-  ElMessage.error('对话出错，请稍后重试')
-  chatLoading.value = false
-}
 </script>
 
 <style scoped>

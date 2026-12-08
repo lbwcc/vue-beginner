@@ -30,6 +30,7 @@ export const getMessages = (sessionId) =>
  * @param {Function} options.onThinking  - 收到 thinking 事件（对象）
  * @param {Function} options.onDone     - 完成
  * @param {Function} options.onError    - 出错
+ * @param {Function} options.onAbort    - 用户主动停止（调用返回的 controller.abort()）
  * @returns {AbortController}
  */
 export const hermesStreamChat = ({
@@ -40,9 +41,28 @@ export const hermesStreamChat = ({
   onThinking,
   onDone,
   onError,
+  onAbort,
 }) => {
   const controller = new AbortController()
-  const timeoutId = setTimeout(() => controller.abort(), HERMES_STREAM_TIMEOUT_MS)
+  let timedOut = false
+  const timeoutId = setTimeout(() => {
+    timedOut = true
+    controller.abort()
+  }, HERMES_STREAM_TIMEOUT_MS)
+
+  // 统一处理中断：用户主动停止时静默结束，超时才报错
+  const handleFailure = (err) => {
+    clearTimeout(timeoutId)
+    if (err?.name === 'AbortError' || controller.signal.aborted) {
+      if (timedOut) {
+        if (onError) onError(new Error('请求超时'))
+      } else if (onAbort) {
+        onAbort()
+      }
+      return
+    }
+    if (onError) onError(err)
+  }
 
   const body = {
     messages: messages.filter((m) => m.role && String(m.content || '').trim()),
@@ -148,19 +168,12 @@ export const hermesStreamChat = ({
           }
 
           read()
-        }).catch(onError)
+        }).catch(handleFailure)
       }
 
       read()
     })
-    .catch((err) => {
-      clearTimeout(timeoutId)
-      if (err.name === 'AbortError') {
-        if (onError) onError(new Error('请求超时'))
-      } else if (onError) {
-        onError(err)
-      }
-    })
+    .catch(handleFailure)
 
   return controller
 }

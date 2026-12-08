@@ -68,8 +68,6 @@ export function importMemories(file) {
 /** 向 AI 分身发送消息并获取回复 */
 export function agentChat(message, sessionId = null) {
   const payload = { message }
-  if (sessionId) {
-    return http.post(`${BASE}/sessions/${sessionId}/chat`, payload)
-  }
+  if (sessionId) payload.sessionId = sessionId
   return http.post(`${BASE}/chat`, payload)
 }

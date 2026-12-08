@@ -2271,37 +2271,48 @@ onBeforeUnmount(() => {
   display: flex;
   flex-direction: column;
   gap: 8px;
-  max-height: 180px;
-  overflow-y: auto;
 }
 
 .notify-side-item {
-  padding: 10px 12px;
+  position: relative;
+  padding: 10px 12px 10px 14px;
   border-radius: 12px;
-  background: #fff9f5;
-  border: 1px solid rgba(214, 194, 181, 0.86);
+  background: #fffaf7;
+  border: 1px solid rgba(214, 194, 181, 0.5);
   cursor: pointer;
-  transition: all 0.2s ease;
+  transition: background-color 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease;
 
   &.unread {
     background: #fff3ec;
+    border-color: rgba(198, 99, 72, 0.28);
+  }
+
+  &.unread::after {
+    content: "";
+    position: absolute;
+    top: 15px;
+    right: 12px;
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: #e0603f;
   }
 
   &:hover {
-    transform: translateX(2px);
+    border-color: rgba(198, 99, 72, 0.4);
     box-shadow: 0 4px 12px rgba(166, 139, 117, 0.12);
   }
 }
 
 .notify-side-title {
+  padding-right: 14px;
   color: #3b302c;
   font-size: 13px;
   font-weight: 700;
   margin-bottom: 4px;
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 1;
+  white-space: nowrap;
   overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .notify-side-type {
