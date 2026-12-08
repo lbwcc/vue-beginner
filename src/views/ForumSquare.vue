@@ -2702,18 +2702,16 @@ onBeforeUnmount(() => {
 .side-post {
   background: var(--canvas, #fff);
   border: 1px solid var(--hairline, #e0e0e0);
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.08);
+  box-shadow: none;
 }
 
 .hero-banner {
-  background:
-    radial-gradient(circle at 88% 18%, rgba(41, 151, 255, 0.14), transparent 36%),
-    radial-gradient(circle at right top, rgba(0, 102, 204, 0.08), transparent 28%),
-    linear-gradient(135deg, #ffffff 0%, #f5f5f7 100%);
+  background: var(--canvas-parchment, #f5f5f7);
+  border-color: transparent;
 }
 
 .hero-banner::after {
-  background: linear-gradient(145deg, rgba(41, 151, 255, 0.14), rgba(0, 102, 204, 0.08));
+  content: none;
 }
 
 .hero-tag,
@@ -2777,7 +2775,7 @@ onBeforeUnmount(() => {
 
 .profile-avatar,
 .avatar {
-  background: linear-gradient(135deg, #1d1d1f, #3c3c43);
+  background: var(--ink, #1d1d1f);
 }
 
 .hero-stat-item {
@@ -3022,6 +3020,132 @@ onBeforeUnmount(() => {
     font-size: 13px;
   }
 }
+
+/* Apple design alignment (DESIGN.md): flat surfaces, hairlines, pill controls, no warm palette */
+.panel-card {
+  border-radius: 18px;
+  box-shadow: none;
+}
+
+.hero-banner {
+  padding: 36px 40px;
+}
+
+.hero-tag {
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: -0.1px;
+}
+
+.section-title {
+  color: var(--ink, #1d1d1f);
+  font-size: 17px;
+  font-weight: 600;
+  letter-spacing: -0.3px;
+}
+
+.hero-banner h2 {
+  font-weight: 600;
+  line-height: 1.1;
+  letter-spacing: -0.28px;
+}
+
+.hero-quote-author {
+  color: var(--ink-muted, #6e6e73);
+  font-weight: 500;
+}
+
+.feed-title {
+  font-weight: 600;
+  line-height: 1.25;
+  letter-spacing: -0.2px;
+}
+
+.author-name {
+  font-weight: 600;
+}
+
+.feed-content {
+  color: var(--ink, #1d1d1f);
+  letter-spacing: -0.2px;
+}
+
+.primary-btn,
+.ghost-btn,
+.notify-btn,
+.admin-btn,
+.profile-chip,
+.tab-btn,
+.notify-tab,
+.category-chip {
+  border-radius: 9999px;
+  font-weight: 500;
+  letter-spacing: -0.2px;
+}
+
+.primary-btn.small,
+.ghost-btn.small {
+  border-radius: 9999px;
+}
+
+.primary-btn:hover {
+  background: var(--primary-focus, #0071e3);
+}
+
+.hero-actions .ghost-btn {
+  background: transparent;
+  color: var(--primary, #0066cc);
+  border-color: var(--primary, #0066cc);
+}
+
+.feature-card:hover,
+.side-post:hover,
+.primary-btn:hover,
+.ghost-btn:hover,
+.notify-btn:hover,
+.admin-btn:hover,
+.profile-chip:hover,
+.tab-btn:hover,
+.notify-tab:hover {
+  transform: none;
+}
+
+.primary-btn:active,
+.ghost-btn:active,
+.notify-btn:active,
+.profile-chip:active,
+.tab-btn:active,
+.notify-tab:active,
+.category-chip:active {
+  transform: scale(0.97);
+}
+
+.ghost-btn:hover,
+.notify-btn:hover,
+.admin-btn:hover,
+.profile-chip:hover,
+.tab-btn:hover,
+.notify-tab:hover,
+.category-chip:hover {
+  border-color: var(--primary, #0066cc);
+}
+
+.primary-btn:focus-visible,
+.ghost-btn:focus-visible,
+.notify-btn:focus-visible,
+.admin-btn:focus-visible,
+.profile-chip:focus-visible,
+.tab-btn:focus-visible,
+.notify-tab:focus-visible,
+.category-chip:focus-visible,
+.inline-link:focus-visible,
+.edit-link:focus-visible,
+.delete-link:focus-visible {
+  outline: 2px solid var(--primary-focus, #0071e3);
+  outline-offset: 2px;
+}
+
+/*APPLE_BLOCK_2*/
 </style>
 
 <style>

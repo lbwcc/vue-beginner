@@ -76,7 +76,7 @@
                   <div class="thinking-section" @click="item.thinkingExpanded = !item.thinkingExpanded">
                     <span class="thinking-toggle">
                       {{ item.thinkingExpanded ? '▼' : '▶' }}
-                      工具调用 ({{ item.thinking.length }})
+                      执行过程 ({{ item.thinking.filter((t) => t.type === 'tool_call').length }} 次工具调用)
                     </span>
                     <div v-if="item.thinkingExpanded" class="thinking-details">
                       <div
@@ -100,7 +100,11 @@
                   <span v-else-if="!item.content && !item.reasoning" class="loading-dots">Hermes 正在思考<span class="dot">.</span><span class="dot">.</span><span class="dot">.</span></span>
                 </template>
                 <!-- AI 回复内容 -->
-                <div class="ai-text" v-html="renderMarkdown(item.content || '')" />
+                <div
+                  class="ai-text"
+                  :class="{ 'final-answer': item.thinking && item.thinking.length > 0 && item.content }"
+                  v-html="renderMarkdown(item.content || '')"
+                />
                 <div v-if="item.stopped" class="stopped-tip">已停止生成</div>
               </div>
             </div>
@@ -360,9 +364,16 @@ const sendMessage = async () => {
         scrollToBottom()
       } else if (payload.type === 'tool_call') {
         currentToolName = payload.tool
+        // 工具调用前输出的文字属于过程叙述，移入过程区，正文只保留最终答复
+        if (fullText.trim()) {
+          appendThinkingEntry(assistantMessageId, { type: 'narration', content: fullText.trim() })
+        }
+        fullText = ''
+        updateMessageById(assistantMessageId, { content: '' })
         currentThinking.value = appendThinkingEntry(assistantMessageId, {
           type: 'tool_call',
           tool: payload.tool,
+          label: payload.label || '',
           content: '',
         })
       } else if (payload.type === 'tool_result') {
@@ -378,7 +389,7 @@ const sendMessage = async () => {
     },
     onDone: () => {
       finishStream()
-      updateMessageById(assistantMessageId, { reasoningExpanded: false })
+      updateMessageById(assistantMessageId, { reasoningExpanded: false, thinkingExpanded: false })
       scrollToBottom()
     },
     onError: (err) => {
@@ -412,11 +423,12 @@ const scrollToBottom = () => {
 const getThinkingLabel = (th) => {
   if (th.type === 'tool_call') return `🔧 ${th.tool || '工具'}`
   if (th.type === 'tool_result') return `📥 结果`
+  if (th.type === 'narration') return '💬'
   return th.type || ''
 }
 
 const getThinkingContent = (th) => {
-  if (th.type === 'tool_call') return '调用中...'
+  if (th.type === 'tool_call') return th.label || '调用中...'
   if (th.type === 'tool_result') {
     const c = th.content || ''
     return c.length > 200 ? c.slice(0, 200) + '...' : c
@@ -623,6 +635,27 @@ const renderMarkdown = (text) => {
 .thinking-content {
   color: #64748b;
   font-size: 12px;
+}
+
+.thinking-item.narration .thinking-content {
+  font-style: italic;
+  color: #475569;
+  white-space: pre-wrap;
+}
+
+.ai-text.final-answer {
+  margin-top: 4px;
+  padding-top: 10px;
+  border-top: 1px solid #e5e7eb;
+}
+
+.ai-text.final-answer::before {
+  content: '回复';
+  display: block;
+  margin-bottom: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  color: #0369a1;
 }
 
 .thinking-section.inline-thinking {
