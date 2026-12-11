@@ -1,0 +1,1 @@
+import{h as e}from"./forum-pages-GB1_Pk0s.js";const n=()=>e.get("/lb-api/api/pregnancy/data"),r=a=>e.post("/lb-api/api/pregnancy/data",a),p=()=>e.get("/lb-api/api/calendar/notes"),s=a=>e.post("/lb-api/api/calendar/notes",a),o=a=>e.delete(`/lb-api/api/calendar/notes/${encodeURIComponent(a)}`);export{r as a,o as d,n as f,p as l,s};

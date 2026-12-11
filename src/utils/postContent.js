@@ -43,3 +43,25 @@ export function parsePostMixedV2(rawContent) {
 
   return null
 }
+
+/**
+ * 去掉 Markdown 标记，得到适合列表摘要展示的纯文本。
+ * @param {string} md
+ * @returns {string}
+ */
+export function stripMarkdownSymbols(md) {
+  return String(md || '')
+    .replace(/```[\s\S]*?```/g, '')
+    .replace(/!\[.*?\]\(.*?\)/g, '')
+    .replace(/\[([^\]]+)\]\(.*?\)/g, '$1')
+    .replace(/\*\*(.*?)\*\*/g, '$1')
+    .replace(/\*(.*?)\*/g, '$1')
+    .replace(/~~(.*?)~~/g, '$1')
+    .replace(/`([^`]+)`/g, '$1')
+    .replace(/^#{1,6}\s+/gm, '')
+    .replace(/^>\s+/gm, '')
+    .replace(/^[-*+]\s+/gm, '')
+    .replace(/^\d+\.\s+/gm, '')
+    .replace(/\n{2,}/g, '\n')
+    .trim()
+}

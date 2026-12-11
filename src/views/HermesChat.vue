@@ -5,16 +5,19 @@
     subtitle="通过 lb-server 代理的 Hermes 流式对话，支持会话管理。"
     active-section="tools"
   >
-    <template #header-actions>
-      <el-button class="ghost-btn" type="button" @click="clearCurrentChat">清空当前</el-button>
-    </template>
-
     <div class="hermes-layout" v-reveal="{ y: 12, duration: 0.36 }">
-      <!-- 左侧：会话列表 -->
-      <aside class="session-sidebar" v-reveal="{ y: 14, duration: 0.4, delay: 0.04 }">
+      <!-- 左侧：会话列表（移动端可折叠） -->
+      <aside
+        class="session-sidebar"
+        :class="{ collapsed: sessionsCollapsed }"
+        v-reveal="{ y: 14, duration: 0.4, delay: 0.04 }"
+      >
         <div class="sidebar-header">
           <el-button class="new-chat-btn" type="primary" @click="handleNewSession">
             + 新会话
+          </el-button>
+          <el-button class="session-toggle-btn" @click="sessionsCollapsed = !sessionsCollapsed">
+            历史会话 ({{ sessions.length }}) {{ sessionsCollapsed ? '▾' : '▴' }}
           </el-button>
         </div>
 
@@ -28,6 +31,7 @@
             @click="switchSession(s)"
           >
             <span class="session-title">{{ s.title || '新对话' }}</span>
+            <span v-if="isSessionRunning(s.id)" class="session-running" title="生成中" />
             <el-icon
               class="delete-icon"
               @click.stop="handleDeleteSession(s)"
@@ -45,20 +49,30 @@
       <!-- 右侧：对话区域 -->
       <main class="chat-main" v-reveal="{ y: 14, duration: 0.42, delay: 0.06 }">
         <div ref="messageListRef" class="message-list" v-reveal="{ y: 12, duration: 0.34, delay: 0.1 }">
+          <!-- 切换会话时加载历史消息 -->
+          <div v-if="historyLoading && displayMessages.length === 0" class="history-loading">
+            <span class="history-spinner" />
+            <span>正在加载会话...</span>
+          </div>
+
           <!-- 系统提示 -->
-          <div v-if="displayMessages.length === 0" class="empty-tip">
+          <div v-else-if="displayMessages.length === 0" class="empty-tip">
             你好，我是 Hermes。开始新对话吧！
           </div>
 
           <!-- 消息列表 -->
           <template v-for="item in displayMessages" :key="item.id">
             <!-- 用户消息 -->
-            <div v-if="item.role === 'user'" class="message-row is-user" v-reveal="{ y: 10, duration: 0.26, scroll: true, start: 'top 96%' }">
-              <div class="bubble user-bubble">{{ item.content }}</div>
+            <div v-if="item.role === 'user'" class="message-row is-user" v-reveal="{ y: 8, duration: 0.22 }">
+              <div class="message-col">
+                <div class="bubble user-bubble">{{ item.content }}</div>
+                <div v-if="formatTime(item.createTime)" class="message-time">{{ formatTime(item.createTime) }}</div>
+              </div>
             </div>
 
             <!-- AI 回复 -->
-            <div v-else-if="item.role === 'assistant'" class="message-row is-assistant" v-reveal="{ y: 10, duration: 0.26, scroll: true, start: 'top 96%' }">
+            <div v-else-if="item.role === 'assistant'" class="message-row is-assistant" v-reveal="{ y: 8, duration: 0.22 }">
+              <div class="message-col">
               <div class="bubble ai-bubble">
                 <!-- 模型推理过程 -->
                 <div v-if="item.reasoning" class="reasoning-section">
@@ -107,6 +121,8 @@
                 />
                 <div v-if="item.stopped" class="stopped-tip">已停止生成</div>
               </div>
+              <div v-if="formatTime(item.createTime)" class="message-time">{{ formatTime(item.createTime) }}</div>
+              </div>
             </div>
           </template>
         </div>
@@ -149,7 +165,7 @@
 </template>
 
 <script setup>
-import { computed, nextTick, onMounted, ref } from 'vue'
+import { computed, nextTick, onMounted, reactive, ref, shallowRef } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Delete } from '@element-plus/icons-vue'
 import AppShell from '@/components/AppShell.vue'
@@ -158,17 +174,34 @@ import { marked } from 'marked'
 import DOMPurify from 'dompurify'
 
 // ── 状态 ─────────────────────────────────────────────
-const loading = ref(false)
 const inputText = ref('')
 const messageListRef = ref(null)
 
 const sessions = ref([])          // {id, title, createTime, updateTime}
-const currentSessionId = ref(null)
-const currentThinking = ref(null) // 当前思考过程
-const streamingMessageId = ref(null) // 正在生成的 assistant 消息 ID
+const sessionsCollapsed = ref(true) // 移动端历史会话列表折叠状态（桌面端不生效）
 
-// 消息列表（含特殊字段用于渲染）
-const messages = ref([])
+// 每个会话独立保存消息与流式状态，切换会话时后台请求不会被中断
+const createChatState = (sessionId = null) => reactive({
+  sessionId,
+  messages: [],                // 消息列表（含特殊字段用于渲染）
+  loading: false,
+  streamingMessageId: null,    // 正在生成的 assistant 消息 ID
+  currentThinking: null,       // 当前思考过程
+  abortController: null,
+  loaded: false,               // 历史消息是否已加载
+  loadingHistory: false,       // 历史消息加载中（用于切换会话时的加载动画）
+})
+const chatStates = reactive(new Map()) // sessionId -> 会话状态
+const activeState = shallowRef(createChatState())
+
+const currentSessionId = computed(() => activeState.value.sessionId)
+const loading = computed(() => activeState.value.loading)
+const streamingMessageId = computed(() => activeState.value.streamingMessageId)
+const currentThinking = computed(() => activeState.value.currentThinking)
+const messages = computed(() => activeState.value.messages)
+const historyLoading = computed(() => activeState.value.loadingHistory)
+
+const isSessionRunning = (sessionId) => !!chatStates.get(sessionId)?.loading
 
 // ── 计算属性 ─────────────────────────────────────────
 const displayMessages = computed(() =>
@@ -201,24 +234,45 @@ const handleNewSession = async () => {
   }
 }
 
+const getOrCreateState = (sessionId) => {
+  let state = chatStates.get(sessionId)
+  if (!state) {
+    state = createChatState(sessionId)
+    chatStates.set(sessionId, state)
+    state = chatStates.get(sessionId)
+  }
+  return state
+}
+
+// 切换会话只切换展示的状态对象，不中断其他会话正在进行的流式请求
 const switchSession = async (session) => {
-  stopGeneration()
-  currentSessionId.value = session.id
-  messages.value = []
-  currentThinking.value = null
+  const state = getOrCreateState(session.id)
+  activeState.value = state
+  sessionsCollapsed.value = true
+  scrollToBottom()
+
+  if (state.loaded || state.loading) return
+  state.loaded = true
+  state.loadingHistory = true
 
   try {
     const resp = await getMessages(session.id)
-    messages.value = (resp.data.data || []).map((m) => ({
-      ...m,
-      thinkingExpanded: false,
-      thinking: [],
-    }))
+    // 加载期间用户已发送消息时，不覆盖本地内容
+    if (state.messages.length === 0 && !state.loading) {
+      state.messages = (resp.data.data || []).map((m) => ({
+        ...m,
+        thinkingExpanded: false,
+        thinking: [],
+      }))
+    }
   } catch (e) {
+    state.loaded = false
     console.warn('加载消息失败:', e)
+  } finally {
+    state.loadingHistory = false
   }
 
-  scrollToBottom()
+  if (activeState.value === state) scrollToBottom()
 }
 
 const handleDeleteSession = async (session) => {
@@ -235,10 +289,11 @@ const handleDeleteSession = async (session) => {
   try {
     await deleteSession(session.id)
     sessions.value = sessions.value.filter((s) => s.id !== session.id)
+    const deletedState = chatStates.get(session.id)
+    if (deletedState?.abortController) deletedState.abortController.abort()
+    chatStates.delete(session.id)
     if (currentSessionId.value === session.id) {
-      stopGeneration()
-      currentSessionId.value = null
-      messages.value = []
+      activeState.value = createChatState()
     }
     ElMessage.success('已删除')
   } catch (e) {
@@ -246,28 +301,21 @@ const handleDeleteSession = async (session) => {
   }
 }
 
-const clearCurrentChat = () => {
-  stopGeneration()
-  messages.value = []
-  currentThinking.value = null
-  scrollToBottom()
-}
-
-const updateMessageById = (messageId, updater) => {
-  const index = messages.value.findIndex((message) => message.id === messageId)
+const updateMessageById = (state, messageId, updater) => {
+  const index = state.messages.findIndex((message) => message.id === messageId)
   if (index === -1) return null
 
-  const currentMessage = messages.value[index]
+  const currentMessage = state.messages[index]
   const nextMessage = typeof updater === 'function'
     ? updater(currentMessage)
     : { ...currentMessage, ...updater }
 
-  messages.value.splice(index, 1, nextMessage)
-  return messages.value[index]
+  state.messages.splice(index, 1, nextMessage)
+  return state.messages[index]
 }
 
-const appendThinkingEntry = (messageId, entry) => {
-  const updatedMessage = updateMessageById(messageId, (message) => ({
+const appendThinkingEntry = (state, messageId, entry) => {
+  const updatedMessage = updateMessageById(state, messageId, (message) => ({
     ...message,
     thinkingExpanded: true,
     thinking: [...(message.thinking || []), entry],
@@ -278,18 +326,23 @@ const appendThinkingEntry = (messageId, entry) => {
 }
 
 // ── 发送消息 ─────────────────────────────────────────
-let abortController = null
-
 const sendMessage = async () => {
+  // 整个请求生命周期都绑定到发起时的会话状态，切换会话后仍在后台继续更新
+  const state = activeState.value
   const content = inputText.value.trim()
-  if (!content || loading.value) return
+  if (!content || state.loading) return
 
   inputText.value = ''
-  loading.value = true
-  currentThinking.value = null
+  state.loading = true
+  state.currentThinking = null
+
+  // 非当前会话的更新不触发滚动
+  const scrollIfActive = () => {
+    if (activeState.value === state) scrollToBottom()
+  }
 
   // 构建历史消息
-  const historyMessages = messages.value
+  const historyMessages = state.messages
     .filter((m) => m.role === 'user' || m.role === 'assistant')
     .map(({ role, content }) => ({ role, content }))
 
@@ -300,8 +353,9 @@ const sendMessage = async () => {
     content,
     thinking: [],
     thinkingExpanded: false,
+    createTime: Date.now(),
   }
-  messages.value.push(userMsg)
+  state.messages.push(userMsg)
 
   // 创建空的 assistant 消息占位
   const assistantMessageId = Date.now() + 1
@@ -314,31 +368,36 @@ const sendMessage = async () => {
     reasoning: '',
     reasoningExpanded: true,
     stopped: false,
+    createTime: Date.now(),
   }
-  messages.value.push(assistantMsg)
-  streamingMessageId.value = assistantMessageId
-  scrollToBottom()
+  state.messages.push(assistantMsg)
+  state.streamingMessageId = assistantMessageId
+  scrollIfActive()
 
   let fullText = ''
   let reasoningText = ''
   let currentToolName = null
 
+  const update = (updater) => updateMessageById(state, assistantMessageId, updater)
+
   const finishStream = () => {
     // 旧请求的回调晚到时，不影响已开始的新请求
-    if (streamingMessageId.value !== assistantMessageId) return
-    loading.value = false
-    currentThinking.value = null
-    streamingMessageId.value = null
-    abortController = null
+    if (state.streamingMessageId !== assistantMessageId) return
+    state.loading = false
+    state.currentThinking = null
+    state.streamingMessageId = null
+    state.abortController = null
   }
 
-  abortController = hermesStreamChat({
+  state.abortController = hermesStreamChat({
     messages: [...historyMessages, { role: 'user', content }],
-    sessionId: currentSessionId.value,
+    sessionId: state.sessionId,
     onMeta: (payload) => {
-      // 新的 sessionId
-      if (!currentSessionId.value && payload.sessionId) {
-        currentSessionId.value = payload.sessionId
+      // 新的 sessionId：把当前状态登记到会话表，切走后仍可切回
+      if (!state.sessionId && payload.sessionId) {
+        state.sessionId = payload.sessionId
+        state.loaded = true
+        chatStates.set(payload.sessionId, state)
         // 更新会话列表标题
         loadSessions()
       }
@@ -346,55 +405,55 @@ const sendMessage = async () => {
     onText: (text) => {
       const isFirstText = !fullText
       fullText += text
-      updateMessageById(assistantMessageId, (message) => ({
+      update((message) => ({
         ...message,
         content: fullText,
         // 正文开始输出后自动收起推理过程
         reasoningExpanded: isFirstText ? false : message.reasoningExpanded,
       }))
-      scrollToBottom()
+      scrollIfActive()
     },
     onThinking: (payload) => {
       if (payload.type === 'reasoning') {
         reasoningText += payload.content || ''
-        updateMessageById(assistantMessageId, (message) => ({
+        update((message) => ({
           ...message,
           reasoning: reasoningText,
         }))
-        scrollToBottom()
+        scrollIfActive()
       } else if (payload.type === 'tool_call') {
         currentToolName = payload.tool
         // 工具调用前输出的文字属于过程叙述，移入过程区，正文只保留最终答复
         if (fullText.trim()) {
-          appendThinkingEntry(assistantMessageId, { type: 'narration', content: fullText.trim() })
+          appendThinkingEntry(state, assistantMessageId, { type: 'narration', content: fullText.trim() })
         }
         fullText = ''
-        updateMessageById(assistantMessageId, { content: '' })
-        currentThinking.value = appendThinkingEntry(assistantMessageId, {
+        update({ content: '' })
+        state.currentThinking = appendThinkingEntry(state, assistantMessageId, {
           type: 'tool_call',
           tool: payload.tool,
           label: payload.label || '',
           content: '',
         })
       } else if (payload.type === 'tool_result') {
-        currentThinking.value = appendThinkingEntry(assistantMessageId, {
+        state.currentThinking = appendThinkingEntry(state, assistantMessageId, {
           type: 'tool_result',
           tool: payload.tool || currentToolName,
           content: payload.content || '',
         })
       } else if (payload.type === 'tool_done') {
         currentToolName = null
-        currentThinking.value = null
+        state.currentThinking = null
       }
     },
     onDone: () => {
       finishStream()
-      updateMessageById(assistantMessageId, { reasoningExpanded: false, thinkingExpanded: false })
-      scrollToBottom()
+      update({ reasoningExpanded: false, thinkingExpanded: false })
+      scrollIfActive()
     },
     onError: (err) => {
       finishStream()
-      updateMessageById(assistantMessageId, (message) => ({
+      update((message) => ({
         ...message,
         content: `错误: ${err.message}`,
       }))
@@ -402,14 +461,15 @@ const sendMessage = async () => {
     },
     onAbort: () => {
       finishStream()
-      updateMessageById(assistantMessageId, { stopped: true, reasoningExpanded: false })
+      update({ stopped: true, reasoningExpanded: false })
     },
   })
 }
 
-// 停止生成：中断 SSE 请求，后端会随之断开上游并保存已生成内容
+// 停止生成：只中断当前展示会话的 SSE 请求，后端会随之断开上游并保存已生成内容
 const stopGeneration = () => {
-  if (abortController) abortController.abort()
+  const controller = activeState.value.abortController
+  if (controller) controller.abort()
 }
 
 // ── 工具方法 ─────────────────────────────────────────
@@ -418,6 +478,20 @@ const scrollToBottom = () => {
     const el = messageListRef.value
     if (el) el.scrollTop = el.scrollHeight
   })
+}
+
+// 消息时间：当天只显示时分，当年显示月-日 时分，跨年显示完整日期
+const formatTime = (value) => {
+  if (!value) return ''
+  const date = new Date(typeof value === 'string' ? value.replace(/\.\d+$/, '') : value)
+  if (Number.isNaN(date.getTime())) return ''
+  const pad = (n) => String(n).padStart(2, '0')
+  const now = new Date()
+  const hm = `${pad(date.getHours())}:${pad(date.getMinutes())}`
+  const md = `${pad(date.getMonth() + 1)}-${pad(date.getDate())}`
+  if (date.getFullYear() !== now.getFullYear()) return `${date.getFullYear()}-${md} ${hm}`
+  if (date.toDateString() !== now.toDateString()) return `${md} ${hm}`
+  return hm
 }
 
 const getThinkingLabel = (th) => {
@@ -477,6 +551,10 @@ const renderMarkdown = (text) => {
   width: 100%;
 }
 
+.session-toggle-btn {
+  display: none;
+}
+
 .session-list {
   flex: 1;
   overflow-y: auto;
@@ -508,6 +586,21 @@ const renderMarkdown = (text) => {
   text-overflow: ellipsis;
   white-space: nowrap;
   font-size: 13px;
+}
+
+.session-running {
+  flex-shrink: 0;
+  width: 8px;
+  height: 8px;
+  margin-left: 6px;
+  border-radius: 50%;
+  background: #0066cc;
+  animation: session-pulse 1.2s ease-in-out infinite;
+}
+
+@keyframes session-pulse {
+  0%, 100% { opacity: 0.25; }
+  50% { opacity: 1; }
 }
 
 .delete-icon {
@@ -559,6 +652,29 @@ const renderMarkdown = (text) => {
   font-size: 14px;
 }
 
+.history-loading {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  margin-top: 40px;
+  color: #6e6e73;
+  font-size: 14px;
+}
+
+.history-spinner {
+  width: 18px;
+  height: 18px;
+  border: 2px solid rgba(0, 102, 204, 0.18);
+  border-top-color: #0066cc;
+  border-radius: 50%;
+  animation: history-spin 0.8s linear infinite;
+}
+
+@keyframes history-spin {
+  to { transform: rotate(360deg); }
+}
+
 .message-row {
   display: flex;
   margin: 10px 0;
@@ -572,17 +688,40 @@ const renderMarkdown = (text) => {
   justify-content: flex-start;
 }
 
-.bubble {
+.message-col {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
   max-width: min(760px, 88%);
+}
+
+.message-row.is-user .message-col {
+  align-items: flex-end;
+}
+
+.message-row.is-assistant .message-col {
+  align-items: flex-start;
+}
+
+.message-time {
+  margin-top: 4px;
+  padding: 0 4px;
+  font-size: 12px;
+  line-height: 1.2;
+  color: #9ca3af;
+}
+
+.bubble {
+  max-width: 100%;
   border-radius: 14px;
   padding: 10px 14px;
   font-size: 14px;
   line-height: 1.55;
-  white-space: pre-wrap;
   word-break: break-word;
 }
 
 .user-bubble {
+  white-space: pre-wrap;
   background: #0066cc;
   color: #fff;
 }
@@ -635,6 +774,7 @@ const renderMarkdown = (text) => {
 .thinking-content {
   color: #64748b;
   font-size: 12px;
+  white-space: pre-wrap;
 }
 
 .thinking-item.narration .thinking-content {
@@ -820,9 +960,39 @@ const renderMarkdown = (text) => {
     width: 100%;
     min-width: unset;
     height: auto;
-    max-height: 200px;
+    max-height: 260px;
     border-right: none;
     border-bottom: 1px solid #e0e0e0;
+  }
+
+  .sidebar-header {
+    display: flex;
+    gap: 8px;
+    padding: 8px 12px;
+    border-bottom: none;
+  }
+
+  .session-sidebar:not(.collapsed) .sidebar-header {
+    border-bottom: 1px solid #eee;
+  }
+
+  .sidebar-header .new-chat-btn,
+  .sidebar-header .session-toggle-btn {
+    flex: 1;
+    width: auto;
+    margin: 0;
+  }
+
+  .sidebar-header .session-toggle-btn {
+    display: inline-flex;
+  }
+
+  .session-sidebar.collapsed .session-list {
+    display: none;
+  }
+
+  .delete-icon {
+    opacity: 1;
   }
 
   .message-list {

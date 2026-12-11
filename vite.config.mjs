@@ -216,6 +216,7 @@ export default defineConfig(({ mode }) => {
         overlay: true
       },
       host: true,
+      port: 5174,
       open: true,
       proxy: {
         '/lb-api': {

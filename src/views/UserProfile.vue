@@ -63,6 +63,15 @@
             <span>{{ formatTime(item.createTime) }}</span>
           </div>
           <p class="post-summary">{{ displayContent(item.content) || '暂无正文摘要' }}</p>
+          <div v-if="getPreviewImages(item.content).length" class="post-thumbs">
+            <div
+              v-for="(image, index) in getPreviewImages(item.content)"
+              :key="`${item.id}-${index}`"
+              class="post-thumb"
+            >
+              <img :src="image.thumbnailUrl || image.url" alt="" loading="lazy" />
+            </div>
+          </div>
           <div class="post-card-meta">评论 {{ item.commentCount }} · 点赞 {{ item.likeCount }}</div>
           </article>
         </div>
@@ -148,7 +157,10 @@ import {
   unfollowUserApi,
 } from '@/api/userApi'
 import { normalizeFileUrl } from '@/utils/fileUrl'
+import { parsePostMixedV2, stripMarkdownSymbols } from '@/utils/postContent'
 import { gsap, prefersReducedMotion } from '@/plugins/gsapMotion'
+
+const PREVIEW_IMAGE_LIMIT = 3
 
 const route = useRoute()
 const router = useRouter()
@@ -207,6 +219,15 @@ const resolveImageMeta = (item) => {
 
 const parsePostContent = (rawContent) => {
   const source = String(rawContent || '')
+
+  const v2 = parsePostMixedV2(source)
+  if (v2) {
+    return {
+      text: v2.textBlocks.join('\n'),
+      imageItems: v2.imageItems.map(resolveImageMeta).filter(Boolean),
+    }
+  }
+
   const imageItemsFromMarkdown = [...source.matchAll(/!\[[^\]]*\]\((?:<([^>]+)>|([^\s)]+))(?:\s+["'][^"']*["'])?\)/g)]
     .map((match) => resolveImageMeta(match?.[1] || match?.[2]))
     .filter(Boolean)
@@ -482,7 +503,11 @@ const getNameInitial = (name) => {
 }
 
 const displayContent = (content) => {
-  return parsePostContent(content).text
+  return stripMarkdownSymbols(parsePostContent(content).text)
+}
+
+const getPreviewImages = (content) => {
+  return parsePostContent(content).imageItems.slice(0, PREVIEW_IMAGE_LIMIT)
 }
 
 const formatTime = (value) => {
@@ -842,6 +867,29 @@ onBeforeUnmount(() => {
   margin-top: 12px;
 }
 
+.post-thumbs {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  margin-top: 10px;
+  max-width: 360px;
+}
+
+.post-thumb {
+  aspect-ratio: 1 / 1;
+  border-radius: 10px;
+  overflow: hidden;
+  background: #f4f4f6;
+  border: 1px solid var(--hairline, #e0e0e0);
+}
+
+.post-thumb img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
 .relation-row {
   display: flex;
   justify-content: space-between;
@@ -955,6 +1003,75 @@ onBeforeUnmount(() => {
 
   .tab-panel {
     grid-template-columns: 1fr;
+  }
+
+  .profile-dashboard {
+    gap: 12px;
+    padding: 0 12px;
+  }
+
+  .feed-panel {
+    padding: 10px;
+    border-radius: 18px;
+  }
+
+  .profile-feed-list {
+    gap: 10px;
+  }
+
+  .post-card {
+    padding: 14px;
+    border-radius: 14px;
+  }
+
+  .post-card:hover {
+    transform: none;
+  }
+
+  .post-card-head {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 4px;
+  }
+
+  .post-card-head strong {
+    font-size: 16px;
+    line-height: 1.4;
+  }
+
+  .post-title {
+    white-space: normal;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+  }
+
+  .post-card p {
+    margin-top: 6px;
+    font-size: 14px;
+    line-height: 1.6;
+  }
+
+  .post-summary {
+    -webkit-line-clamp: 3;
+  }
+
+  .post-thumbs {
+    max-width: none;
+    gap: 4px;
+    margin-top: 8px;
+  }
+
+  .post-thumb {
+    border-radius: 8px;
+  }
+
+  .post-card-meta {
+    margin-top: 8px;
+  }
+
+  .logout-row {
+    padding: 12px 12px 16px;
   }
 }
 
