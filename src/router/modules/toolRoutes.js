@@ -11,6 +11,12 @@ export const toolRoutes = [
     component: () => import('../../views/HermesChat.vue'),
   },
   {
+    path: '/hermes-quota-admin',
+    name: 'HermesQuotaAdmin',
+    meta: { requiresAuth: true, adminOnly: true },
+    component: () => import('../../views/HermesQuotaAdmin.vue'),
+  },
+  {
     path: '/bintodec',
     name: 'BintoDec',
     component: () => import('../../views/BintoDec.vue'),

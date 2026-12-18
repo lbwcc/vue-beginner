@@ -34,6 +34,7 @@ const router = useRouter()
 
 const allToolItems = [
   { name: 'Hermes 对话', path: '/hermes-chat', icon: '聊', desc: '连接 Hermes 对话接口', color: '#1f6feb', adminOnly: true },
+  { name: 'Hermes 额度', path: '/hermes-quota-admin', icon: '额', desc: '查看各账号 token 用量并定制额度', color: '#8250df', adminOnly: true },
   { name: '桌宠配置', path: '/pet-config', icon: '宠', desc: '配置模型、动作、对话和触发器', color: '#0f766e' },
   { name: '图书查询', path: '/booksFinder', icon: '书', desc: '搜索图书信息', color: '#0066cc' },
   { name: '计算器', path: '/calculator', icon: '算', desc: '基础算术计算', color: '#1d1d1f' },
