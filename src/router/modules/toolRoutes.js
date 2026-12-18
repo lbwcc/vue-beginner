@@ -7,7 +7,7 @@ export const toolRoutes = [
   {
     path: '/hermes-chat',
     name: 'HermesChat',
-    meta: { adminOnly: true },
+    meta: { requiresAuth: true },
     component: () => import('../../views/HermesChat.vue'),
   },
   {
