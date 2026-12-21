@@ -1,6 +1,6 @@
 <template>
   <div ref="shellRoot" class="app-shell">
-    <header class="global-nav">
+    <header class="global-nav" :class="{ 'has-actions': hasNavActions }">
       <button class="brand-block" type="button" @click="goHome">
         <div class="brand-mark">LB</div>
         <span class="brand-name">LBBBB</span>
@@ -33,10 +33,14 @@
           <span>{{ item.label }}</span>
         </button>
       </nav>
+
+      <div v-if="hasNavActions" class="global-nav-actions">
+        <slot name="global-nav-actions" />
+      </div>
     </header>
 
     <div class="shell-panel">
-      <header class="sub-nav" v-reveal="{ y: 12, duration: 0.42, delay: 0.08 }">
+      <header v-if="hasSubNav" class="sub-nav" v-reveal="{ y: 12, duration: 0.42, delay: 0.08 }">
         <div class="header-meta" v-if="title || subtitle || eyebrow">
           <p v-if="eyebrow" class="header-eyebrow">{{ eyebrow }}</p>
           <h1 v-if="title" class="header-title">{{ title }}</h1>
@@ -150,6 +154,10 @@ const bottomNav = computed(() => {
 })
 
 const hasAside = computed(() => Boolean(slots.aside))
+const hasNavActions = computed(() => Boolean(slots['global-nav-actions']))
+const hasSubNav = computed(() =>
+  Boolean(props.title || props.subtitle || props.eyebrow || slots['header-actions'])
+)
 
 const isActive = (item) => {
   if (props.activeSection && item.key === props.activeSection) {
@@ -293,10 +301,20 @@ onUnmounted(() => {
   height: 14px;
 }
 
+.global-nav-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.global-nav-links.secondary + .global-nav-actions {
+  margin-left: 8px;
+}
+
 .shell-panel {
   width: min(1440px, 100% - 24px);
   margin: 14px auto 0;
-  border: 1px solid #e0e0e0;
   background: #fff;
   border-radius: 0;
 }
@@ -472,6 +490,22 @@ onUnmounted(() => {
 @media (max-width: 640px) {
   .global-nav {
     display: none;
+  }
+
+  .global-nav.has-actions {
+    display: flex;
+    height: auto;
+    min-height: 52px;
+    padding: 8px 12px;
+  }
+
+  .global-nav.has-actions .brand-block,
+  .global-nav.has-actions .global-nav-links {
+    display: none;
+  }
+
+  .global-nav.has-actions .global-nav-actions {
+    width: 100%;
   }
 
   .header-meta {

@@ -159,6 +159,21 @@ import Live2DPet from '@/components/Live2DPet.vue'
   color: var(--ink) !important;
 }
 
+/* 黑色顶部导航内的信息、头像按钮：取消上面的浅色底，融入深色背景 */
+#app .global-nav-actions .notify-btn,
+#app .global-nav-actions .profile-chip {
+  background: transparent !important;
+  border: 1px solid transparent !important;
+  color: rgba(255, 255, 255, 0.85) !important;
+}
+
+#app .global-nav-actions .notify-btn:hover,
+#app .global-nav-actions .profile-chip:hover {
+  background: rgba(255, 255, 255, 0.12) !important;
+  border-color: rgba(255, 255, 255, 0.28) !important;
+  color: #fff !important;
+}
+
 input,
 textarea,
 select {

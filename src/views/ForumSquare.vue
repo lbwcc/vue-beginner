@@ -1,6 +1,6 @@
 <template>
   <AppShell title="" eyebrow="" subtitle="" active-section="forum">
-    <template #header-actions>
+    <template #global-nav-actions>
       <el-input
         v-model="searchKeyword"
         class="search-input"
@@ -10,7 +10,6 @@
 
       <div class="header-tools">
         <button
-          style="width: 44px; padding: 0; position: relative;"
           class="notify-btn"
           type="button"
           title="消息通知"
@@ -39,22 +38,35 @@
       <section v-if="!isMobileHome" class="hero-grid">
         <div class="hero-banner panel-card" v-reveal="{ y: 16, duration: 0.44 }">
           <div class="hero-copy">
-            <div>
+            <div class="hero-quote-block">
               <div class="hero-tag">名人语录</div>
               <h2>{{ currentQuote.text }}</h2>
-              <p class="hero-quote-author">{{ currentQuote.author }}</p>
+              <p class="hero-quote-author">—— {{ currentQuote.author }}</p>
             </div>
-            <div class="hero-actions">
-              <button
-                class="primary-btn"
-                type="button"
-                @click="openCreateDialog"
-              >
-                立即发布
+            <div class="hero-side">
+              <button class="today-weather hero-weather" type="button" @click="goFeature('/weather-detail')">
+                <template v-if="todayWeather.now">
+                  <img v-if="todayWeather.now.icon" class="today-weather-icon"
+                    :src="`https://icons.qweather.com/assets/icons/${todayWeather.now.icon}.svg`" alt="" />
+                  <div class="today-weather-main">
+                    <div class="today-weather-now">{{ todayWeather.now.temp }}°C · {{ todayWeather.now.text }}</div>
+                    <div class="today-weather-sub">
+                      <span>{{ todayText }}</span>
+                      <span>{{ todayWeather.locationLabel }}</span>
+                      <span v-if="todayWeather.daily">{{ todayWeather.daily.tempMin }}~{{ todayWeather.daily.tempMax }}°C {{ todayWeather.daily.textDay }}</span>
+                    </div>
+                  </div>
+                </template>
+                <span v-else class="today-weather-sub">{{ todayWeather.loading ? "天气加载中..." : "天气信息获取失败" }}</span>
               </button>
-              <button class="ghost-btn" type="button" @click="pickRandomQuote">
-                换一句今日语录
-              </button>
+              <div class="hero-actions">
+                <button class="primary-btn" type="button" @click="openCreateDialog">
+                  立即发布
+                </button>
+                <button class="ghost-btn" type="button" :disabled="quoteLoading" @click="pickRandomQuote">
+                  {{ quoteLoading ? "获取中..." : "换一句" }}
+                </button>
+              </div>
             </div>
           </div>
 
@@ -152,6 +164,25 @@
 
       <section class="content-grid">
         <div class="feed-column">
+          <!-- 手机端侧栏隐藏，天气卡放到信息流顶部 -->
+          <div v-if="isMobileHome" class="panel-card weather-card mobile-weather-card" v-reveal="{ y: 14, duration: 0.4, delay: 0.04 }">
+            <button class="today-weather" type="button" @click="goFeature('/weather-detail')">
+              <template v-if="todayWeather.now">
+                <img v-if="todayWeather.now.icon" class="today-weather-icon"
+                  :src="`https://icons.qweather.com/assets/icons/${todayWeather.now.icon}.svg`" alt="" />
+                <div class="today-weather-main">
+                  <div class="today-weather-now">{{ todayWeather.now.temp }}°C · {{ todayWeather.now.text }}</div>
+                  <div class="today-weather-sub">
+                    <span>{{ todayText }}</span>
+                    <span>{{ todayWeather.locationLabel }}</span>
+                    <span v-if="todayWeather.daily">{{ todayWeather.daily.tempMin }}~{{ todayWeather.daily.tempMax }}°C {{ todayWeather.daily.textDay }}</span>
+                  </div>
+                </div>
+              </template>
+              <span v-else class="today-weather-sub">{{ todayWeather.loading ? "天气加载中..." : "天气信息获取失败" }}</span>
+            </button>
+          </div>
+
           <div class="panel-card filter-card" v-reveal="{ y: 14, duration: 0.4, delay: 0.06 }">
             <div class="section-title">内容筛选</div>
             <div class="category-strip">
@@ -449,11 +480,6 @@
         </button>
       </div>
 
-      <!-- <div class="panel-card weather-card">
-        <div class="section-title">今日提示</div>
-        <div class="weather-temp">{{ todayText }}</div>
-        <p>{{ currentQuote.text }}</p>
-      </div> -->
     </template>
 
     <el-dialog
@@ -738,9 +764,49 @@ const unwrap = (res) => {
   return res?.data?.data ?? res?.data ?? [];
 };
 
-const pickRandomQuote = () => {
+const pickLocalQuote = () => {
   const randomIndex = Math.floor(Math.random() * quotePool.length);
   currentQuote.value = quotePool[randomIndex];
+};
+
+// 一言 API（免 key，支持 CORS）：d=文学 i=诗词 k=哲学，只取有作者的句子；失败时用本地语录兜底
+const HITOKOTO_URL = "https://v1.hitokoto.cn/?c=d&c=i&c=k&max_length=40&encode=json";
+const quoteLoading = ref(false);
+const pickRandomQuote = async () => {
+  if (quoteLoading.value) {
+    return;
+  }
+  quoteLoading.value = true;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 5000);
+  try {
+    let quote = null;
+    // 偶尔会返回没有作者的句子，最多重试两次
+    for (let attempt = 0; attempt < 2 && !quote; attempt += 1) {
+      const res = await fetch(HITOKOTO_URL, { signal: controller.signal });
+      if (!res.ok) {
+        throw new Error(`HTTP ${res.status}`);
+      }
+      const data = await res.json();
+      if (data?.hitokoto && data?.from_who) {
+        quote = {
+          text: data.hitokoto,
+          author: data.from ? `${data.from_who}《${data.from}》` : data.from_who,
+        };
+      }
+    }
+    if (quote) {
+      currentQuote.value = quote;
+    } else {
+      pickLocalQuote();
+    }
+  } catch (error) {
+    console.warn("名人语录接口获取失败，使用本地语录", error);
+    pickLocalQuote();
+  } finally {
+    clearTimeout(timer);
+    quoteLoading.value = false;
+  }
 };
 
 const processPostItem = (item) => {
@@ -3282,6 +3348,254 @@ onBeforeUnmount(() => {
 
   .feed-card .post-media:not(.single-image) {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+/* PC 紧凑 hero：语录在左，天气 + 操作在右，压缩高度 */
+.hero-banner {
+  min-height: 0;
+  padding: 20px 24px;
+}
+
+.hero-copy {
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+  width: 100%;
+}
+
+.hero-quote-block {
+  flex: 1;
+  min-width: 0;
+}
+
+.hero-banner h2 {
+  margin: 8px 0 6px;
+  font-size: clamp(20px, 1.8vw, 28px);
+  line-height: 1.3;
+}
+
+.hero-quote-author {
+  margin: 0;
+  font-size: 14px;
+}
+
+.hero-side {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: 300px;
+  flex-shrink: 0;
+}
+
+.hero-side .hero-actions {
+  margin-top: 0;
+  flex-direction: row;
+}
+
+.hero-side .hero-actions button {
+  flex: 1;
+}
+
+.hero-side .ghost-btn:disabled {
+  opacity: 0.6;
+  cursor: wait;
+}
+
+/* Search / notify / profile now live in the black global header */
+/* 低对比融入式：尺寸、字号、颜色与导航项（30px / 12px / 白色 0.78）对齐 */
+.search-input {
+  width: 220px;
+}
+.search-input :deep(.el-input__wrapper) {
+  height: 30px;
+  min-height: 30px;
+  padding: 0 12px;
+  border: none;
+  border-radius: 9999px;
+  background: rgba(255, 255, 255, 0.06);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.1);
+  transition: background-color 0.2s ease, box-shadow 0.2s ease;
+}
+.search-input :deep(.el-input__wrapper:hover) {
+  background: rgba(255, 255, 255, 0.09);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.16);
+}
+.search-input :deep(.el-input__wrapper.is-focus) {
+  background: rgba(255, 255, 255, 0.1);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.28);
+}
+.search-input :deep(.el-input__inner) {
+  height: 30px;
+  color: rgba(255, 255, 255, 0.88);
+  font-size: 12px;
+}
+.search-input :deep(.el-input__inner::placeholder) {
+  color: rgba(255, 255, 255, 0.4);
+}
+.search-input :deep(.el-input__suffix) {
+  color: rgba(255, 255, 255, 0.5);
+}
+.notify-btn {
+  background: transparent;
+  border: 1px solid transparent;
+  box-shadow: none;
+  color: rgba(255, 255, 255, 0.78);
+}
+.notify-btn:hover {
+  background: rgba(255, 255, 255, 0.12);
+  border-color: rgba(255, 255, 255, 0.28);
+}
+.notify-btn .env-fill {
+  fill: transparent;
+}
+.notify-btn .env-stroke,
+.notify-btn .env-flap {
+  stroke: rgba(255, 255, 255, 0.7);
+}
+.notify-btn:hover .env-stroke,
+.notify-btn:hover .env-flap {
+  stroke: #fff;
+}
+.profile-chip {
+  background: transparent;
+  border: 1px solid transparent;
+  box-shadow: none;
+  color: rgba(255, 255, 255, 0.78);
+  font-weight: 500;
+}
+.profile-chip:hover {
+  background: rgba(255, 255, 255, 0.12);
+  border-color: rgba(255, 255, 255, 0.28);
+  color: #fff;
+}
+/* 黑色导航内紧凑排列：不换行、不压缩，角标不溢出到相邻按钮 */
+.header-tools {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+.header-tools .notify-btn {
+  position: relative;
+  flex-shrink: 0;
+  width: 30px;
+  min-width: 30px;
+  height: 30px;
+  min-height: 30px;
+  padding: 0;
+  border-radius: 50%;
+}
+.header-tools .notify-env-icon {
+  width: 18px;
+  height: 18px;
+}
+.header-tools .notify-badge {
+  top: 0;
+  right: 0;
+  min-width: 14px;
+  height: 14px;
+  padding: 0 3px;
+  font-size: 9px;
+  line-height: 14px;
+  transform: translate(25%, -15%);
+  box-shadow: 0 0 0 1.5px #000;
+}
+.header-tools .profile-chip {
+  flex-shrink: 0;
+  width: auto;
+  height: 30px;
+  min-height: 30px;
+  padding: 0 12px 0 3px;
+  gap: 6px;
+  font-size: 12px;
+  border-radius: 9999px;
+  white-space: nowrap;
+}
+.header-tools .profile-avatar {
+  flex-shrink: 0;
+  width: 22px;
+  height: 22px;
+  font-size: 11px;
+  opacity: 0.9;
+}
+/* 信息、头像二次优化：提高选择器权重，避免先前浅色层（白底、浅色填充、蓝色 hover 边框）残留 */
+.header-tools .notify-btn,
+.header-tools .notify-btn:hover,
+.header-tools .notify-btn:active,
+.header-tools .notify-btn:focus-visible {
+  background: transparent;
+  border-color: transparent;
+  box-shadow: none;
+  transform: none;
+}
+.header-tools .notify-btn:hover {
+  background: rgba(255, 255, 255, 0.12);
+}
+.header-tools .notify-btn .env-fill,
+.header-tools .notify-btn:hover .env-fill {
+  fill: none;
+}
+.header-tools .notify-btn .env-stroke,
+.header-tools .notify-btn .env-flap {
+  stroke: rgba(255, 255, 255, 0.78);
+  stroke-width: 1.6;
+}
+.header-tools .notify-btn:hover .env-stroke,
+.header-tools .notify-btn:hover .env-flap {
+  stroke: #fff;
+  stroke-width: 1.6;
+}
+.header-tools .notify-btn .notify-env-icon,
+.header-tools .notify-btn:hover .notify-env-icon {
+  transform: none;
+  filter: none;
+}
+.header-tools .notify-badge {
+  background: #ff453a;
+  color: #fff;
+}
+.header-tools .profile-chip,
+.header-tools .profile-chip:hover,
+.header-tools .profile-chip:active,
+.header-tools .profile-chip:focus-visible {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  background: transparent;
+  border-color: transparent;
+  box-shadow: none;
+  transform: none;
+}
+.header-tools .profile-chip:hover {
+  background: rgba(255, 255, 255, 0.12);
+}
+.header-tools .profile-avatar {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.16);
+  color: #fff;
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.24);
+}
+.header-tools .profile-avatar-image {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  border-radius: 50%;
+}
+@media (max-width: 640px) {
+  .search-input {
+    flex: 1;
+    width: auto;
+    min-width: 0;
+  }
+  .header-tools {
+    gap: 8px;
   }
 }
 </style>
