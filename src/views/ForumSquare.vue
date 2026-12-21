@@ -351,6 +351,35 @@
           <div class="panel-card weather-card">
             <div class="section-title">今日提示</div>
             <div class="weather-temp">{{ todayText }}</div>
+            <button
+              class="today-weather"
+              type="button"
+              @click="goFeature('/weather-detail')"
+            >
+              <template v-if="todayWeather.now">
+                <img
+                  v-if="todayWeather.now.icon"
+                  class="today-weather-icon"
+                  :src="`https://icons.qweather.com/assets/icons/${todayWeather.now.icon}.svg`"
+                  alt=""
+                />
+                <div class="today-weather-main">
+                  <div class="today-weather-now">
+                    {{ todayWeather.now.temp }}°C · {{ todayWeather.now.text }}
+                  </div>
+                  <div class="today-weather-sub">
+                    <span>{{ todayWeather.locationLabel }}</span>
+                    <span v-if="todayWeather.daily">
+                      {{ todayWeather.daily.tempMin }}~{{ todayWeather.daily.tempMax }}°C
+                      {{ todayWeather.daily.textDay }}
+                    </span>
+                  </div>
+                </div>
+              </template>
+              <span v-else class="today-weather-sub">
+                {{ todayWeather.loading ? "天气加载中..." : "天气信息获取失败" }}
+              </span>
+            </button>
             <p>{{ currentQuote.text }}</p>
           </div>
 
@@ -493,6 +522,7 @@ import {
 import { getCurrentAccount, isFrontendAdmin } from "@/utils/auth";
 import { parsePostMixedV2, POST_MIXED_V2_PREFIX } from "@/utils/postContent";
 import { normalizeFileUrl } from "@/utils/fileUrl";
+import { getWeatherNow, getWeatherForecast } from "@/api/weatherApi";
 import { appEnv } from "@/config/env";
 import { useAppStore } from "@/stores/app";
 import { gsap, prefersReducedMotion } from "@/plugins/gsapMotion";
@@ -552,6 +582,49 @@ const todayText = computed(() => {
     weekday: "long",
   });
 });
+// 首页当日天气：实况 + 今日预报
+const todayWeather = ref({
+  loading: true,
+  now: null,
+  daily: null,
+  locationLabel: "",
+});
+const DEFAULT_WEATHER_LOCATION = "101010100"; // 北京
+const resolveWeatherLocation = () =>
+  new Promise((resolve) => {
+    if (typeof navigator === "undefined" || !navigator.geolocation) {
+      resolve({ location: DEFAULT_WEATHER_LOCATION, label: "北京" });
+      return;
+    }
+    navigator.geolocation.getCurrentPosition(
+      ({ coords }) =>
+        resolve({
+          location: `${coords.longitude.toFixed(2)},${coords.latitude.toFixed(2)}`,
+          label: "当前位置",
+        }),
+      () => resolve({ location: DEFAULT_WEATHER_LOCATION, label: "北京" }),
+      { timeout: 5000 },
+    );
+  });
+const loadTodayWeather = async () => {
+  todayWeather.value.loading = true;
+  try {
+    const { location, label } = await resolveWeatherLocation();
+    const [nowRes, forecastRes] = await Promise.all([
+      getWeatherNow(location),
+      getWeatherForecast(location, "3d").catch(() => null),
+    ]);
+    todayWeather.value = {
+      loading: false,
+      now: nowRes?.data?.now || null,
+      daily: forecastRes?.data?.daily?.[0] || null,
+      locationLabel: label,
+    };
+  } catch (error) {
+    console.error("首页天气获取失败", error);
+    todayWeather.value = { loading: false, now: null, daily: null, locationLabel: "" };
+  }
+};
 const currentUserAvatar = computed(() => {
   const username = currentUserName.value;
   return username ? username.slice(0, 1).toUpperCase() : "U";
@@ -1245,6 +1318,7 @@ onMounted(async () => {
   window.addEventListener("resize", updateNotifyDialogMode);
   window.addEventListener("focus", loadUnreadCount);
   pickRandomQuote();
+  loadTodayWeather();
   await Promise.all([reloadPosts(), loadUnreadCount(), loadNotifications()]);
 
   if (!prefersReducedMotion() && forumMotionRoot.value) {
@@ -2331,6 +2405,46 @@ onBeforeUnmount(() => {
   color: #695b54;
   line-height: 1.75;
   font-size: 13px;
+}
+
+.today-weather {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 10px 12px;
+  border: 1px solid var(--hairline, #e0e0e0);
+  border-radius: 12px;
+  background: var(--canvas-parchment, #f5f5f7);
+  text-align: left;
+  cursor: pointer;
+}
+
+.today-weather-icon {
+  width: 36px;
+  height: 36px;
+  flex-shrink: 0;
+}
+
+.today-weather-main {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.today-weather-now {
+  color: #372d29;
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.today-weather-sub {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  color: #6e6e73;
+  font-size: 12px;
 }
 
 .search-input :deep(.el-input__wrapper) {

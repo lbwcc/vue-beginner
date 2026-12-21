@@ -120,6 +120,7 @@
                   v-html="renderMarkdown(item.content || '')"
                 />
                 <div v-if="item.stopped" class="stopped-tip">已停止生成</div>
+                <div v-if="item.error" class="error-tip">⚠️ {{ item.error }}</div>
               </div>
               <div v-if="formatTime(item.createTime)" class="message-time">{{ formatTime(item.createTime) }}</div>
               </div>
@@ -368,6 +369,7 @@ const sendMessage = async () => {
     reasoning: '',
     reasoningExpanded: true,
     stopped: false,
+    error: '',
     createTime: Date.now(),
   }
   state.messages.push(assistantMsg)
@@ -453,15 +455,20 @@ const sendMessage = async () => {
     },
     onError: (err) => {
       finishStream()
-      update((message) => ({
-        ...message,
-        content: `错误: ${err.message}`,
+      const message = err?.message || '请求失败，请重试'
+      // 保留已生成的正文，只在气泡内单独提示错误/中断原因，不再弹 toast 覆盖内容
+      update((m) => ({
+        ...m,
+        error: message,
+        reasoningExpanded: false,
+        thinkingExpanded: false,
       }))
-      ElMessage.error(err.message || '请求失败')
+      scrollIfActive()
     },
     onAbort: () => {
       finishStream()
-      update({ stopped: true, reasoningExpanded: false })
+      update({ stopped: true, reasoningExpanded: false, thinkingExpanded: false })
+      scrollIfActive()
     },
   })
 }
@@ -836,6 +843,18 @@ const renderMarkdown = (text) => {
   margin-top: 6px;
   font-size: 12px;
   color: #9ca3af;
+}
+
+.error-tip {
+  margin-top: 8px;
+  padding: 6px 10px;
+  font-size: 13px;
+  line-height: 1.5;
+  color: #b91c1c;
+  background: #fef2f2;
+  border: 1px solid #fecaca;
+  border-radius: 8px;
+  word-break: break-word;
 }
 
 .ai-text :deep(p) {

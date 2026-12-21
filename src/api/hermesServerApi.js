@@ -2,7 +2,14 @@ import http from '@/utils/http'
 import { getAuthToken } from '@/utils/auth'
 
 const BASE = '/lb-api'
-const HERMES_STREAM_TIMEOUT_MS = 10 * 60 * 1000
+// 空闲超时：超过该时长未收到任何 SSE 数据才判定停滞（工具调用等待也可能较久，故不宜太短）
+const HERMES_STREAM_IDLE_TIMEOUT_MS = 5 * 60 * 1000
+
+const extractErrorMessage = (payload, fallback) => {
+  if (!payload) return fallback
+  if (typeof payload === 'string') return payload
+  return payload.message || payload.error?.message || payload.error || JSON.stringify(payload)
+}
 
 // ── 会话 CRUD ─────────────────────────────────────────────
 
@@ -29,7 +36,7 @@ export const getMessages = (sessionId) =>
  * @param {Function} options.onText      - 收到 text 片段（字符串）
  * @param {Function} options.onThinking  - 收到 thinking 事件（对象）
  * @param {Function} options.onDone     - 完成
- * @param {Function} options.onError    - 出错
+ * @param {Function} options.onError    - 出错（含流被中途中断、空闲超时、HTTP/上游错误）
  * @param {Function} options.onAbort    - 用户主动停止（调用返回的 controller.abort()）
  * @returns {AbortController}
  */
@@ -45,17 +52,29 @@ export const hermesStreamChat = ({
 }) => {
   const controller = new AbortController()
   let timedOut = false
-  const timeoutId = setTimeout(() => {
-    timedOut = true
-    controller.abort()
-  }, HERMES_STREAM_TIMEOUT_MS)
+  let settled = false // 只回调一次结束（done / error / abort），避免重复提示
+  let idleTimer = null
+
+  const clearIdleTimer = () => {
+    if (idleTimer) { clearTimeout(idleTimer); idleTimer = null }
+  }
+  const resetIdleTimer = () => {
+    clearIdleTimer()
+    idleTimer = setTimeout(() => {
+      timedOut = true
+      controller.abort()
+    }, HERMES_STREAM_IDLE_TIMEOUT_MS)
+  }
+  resetIdleTimer()
 
   // 统一处理中断：用户主动停止时静默结束，超时才报错
   const handleFailure = (err) => {
-    clearTimeout(timeoutId)
+    clearIdleTimer()
+    if (settled) return
+    settled = true
     if (err?.name === 'AbortError' || controller.signal.aborted) {
       if (timedOut) {
-        if (onError) onError(new Error('请求超时'))
+        if (onError) onError(new Error('连接停滞超时，长时间未收到响应，请重试'))
       } else if (onAbort) {
         onAbort()
       }
@@ -81,12 +100,14 @@ export const hermesStreamChat = ({
     body: JSON.stringify(body),
     signal: controller.signal,
   })
-    .then((resp) => {
-      clearTimeout(timeoutId)
+    .then(async (resp) => {
       if (!resp.ok) {
-        throw new Error(`HTTP ${resp.status}`)
+        // 透传响应体里的错误信息，否则只有状态码难以定位
+        let detail = ''
+        try { detail = extractErrorMessage(JSON.parse(await resp.text()), '') } catch { /* 非 JSON 忽略 */ }
+        throw new Error(detail ? `HTTP ${resp.status}：${detail}` : `HTTP ${resp.status}`)
       }
-      if (!resp.body) throw new Error('No stream body')
+      if (!resp.body) throw new Error('连接已建立但未返回数据流')
 
       const reader = resp.body.getReader()
       const decoder = new TextDecoder('utf-8')
@@ -97,9 +118,18 @@ export const hermesStreamChat = ({
       const read = () => {
         reader.read().then(({ done, value }) => {
           if (done) {
-            if (!doneEmitted && onDone) onDone()
+            clearIdleTimer()
+            if (settled) return
+            settled = true
+            if (!doneEmitted) {
+              // 流已结束却没收到 done 事件 = 上游/连接中途中断，不能当正常完成静默结束
+              if (onError) onError(new Error('连接中断，回复未完整生成，请重试'))
+            } else if (onDone) {
+              onDone()
+            }
             return
           }
+          resetIdleTimer()
 
           const chunk = decoder.decode(value, { stream: true })
           const parts = (dataBuffer + chunk).split('\n')
@@ -125,7 +155,10 @@ export const hermesStreamChat = ({
 
               // done 事件可能只有空 data，此时也需要结束
               if (eventName === 'done') {
-                if (!doneEmitted && onDone) onDone()
+                if (!doneEmitted && !settled) {
+                  settled = true
+                  if (onDone) onDone()
+                }
                 doneEmitted = true
                 eventName = null
                 continue
@@ -145,13 +178,20 @@ export const hermesStreamChat = ({
                 } else if (eventName === 'thinking' && onThinking) {
                   console.debug('[SSE] thinking event received:', payload)
                   onThinking(payload)
-                } else if (eventName === 'done' && onDone) {
+                } else if (eventName === 'done') {
                   console.debug('[SSE] done event received')
-                  if (!doneEmitted) onDone()
+                  if (!doneEmitted && !settled) {
+                    settled = true
+                    if (onDone) onDone()
+                  }
                   doneEmitted = true
-                } else if (eventName === 'error' && onError) {
+                } else if (eventName === 'error') {
                   console.error('[SSE] error event received:', payload)
-                  onError(new Error(String(payload)))
+                  if (!settled) {
+                    settled = true
+                    clearIdleTimer()
+                    if (onError) onError(new Error(extractErrorMessage(payload, '上游返回错误')))
+                  }
                 }
               } catch (e) {
                 // JSON 解析失败，当作纯文本处理
