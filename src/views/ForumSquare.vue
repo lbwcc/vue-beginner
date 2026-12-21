@@ -3146,6 +3146,27 @@ onBeforeUnmount(() => {
 }
 
 /*APPLE_BLOCK_2*/
+
+/* PC 瀑布流：按容器实际宽度自动分列（每列至少 320px，最多 4 列），移动端保持单列 */
+@media (min-width: 1025px) {
+  .feed-card-list {
+    display: block;
+    columns: 320px 4;
+    column-gap: 16px;
+  }
+
+  .feed-card {
+    break-inside: avoid;
+    -webkit-column-break-inside: avoid;
+    display: block;
+    width: 100%;
+    margin: 0 0 16px;
+  }
+
+  .feed-card .post-media:not(.single-image) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
 </style>
 
 <style>
