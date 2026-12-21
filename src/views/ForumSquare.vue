@@ -1852,7 +1852,6 @@ onBeforeUnmount(() => {
   border-radius: 16px;
   padding: 14px;
   background: rgba(255, 255, 255, 0.98);
-  border: 1px solid rgba(220, 205, 194, 0.85);
   box-shadow: 0 6px 18px rgba(166, 139, 117, 0.08);
 }
 
@@ -2696,12 +2695,16 @@ onBeforeUnmount(() => {
 
 /* Apple-style page refinement overrides */
 .panel-card,
-.feed-card,
 .notify-item,
 .feature-card,
 .side-post {
   background: var(--canvas, #fff);
   border: 1px solid var(--hairline, #e0e0e0);
+  box-shadow: none;
+}
+
+.feed-card {
+  background: var(--canvas, #fff);
   box-shadow: none;
 }
 

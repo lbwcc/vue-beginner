@@ -102,13 +102,18 @@ import Live2DPet from '@/components/Live2DPet.vue'
 #app .game-container,
 #app .profile-card,
 #app .auth-form,
-#app .feed-card,
 #app .notify-item,
 #app .feature-card,
 #app .tool-card,
 #app .game-card {
   background: var(--canvas);
   border: 1px solid var(--hairline);
+  border-radius: 18px;
+  box-shadow: 0 8px 26px var(--card-shadow);
+}
+
+#app .feed-card {
+  background: var(--canvas);
   border-radius: 18px;
   box-shadow: 0 8px 26px var(--card-shadow);
 }
@@ -213,7 +218,6 @@ a:hover {
   #app .game-container,
   #app .profile-card,
   #app .auth-form,
-  #app .feed-card,
   #app .notify-item,
   #app .feature-card,
   #app .tool-card,
