@@ -726,7 +726,12 @@ let feedResizeObserver = null;
 const updateFeedColumnCount = () => {
   if (typeof window === "undefined") return;
   const el = feedCardListRef.value;
-  if (!el || window.innerWidth <= 1024) {
+  // 移动端 / 平板保持单列
+  if (window.innerWidth <= 1024) {
+    feedColumnCount.value = 1;
+    return;
+  }
+  if (!el) {
     feedColumnCount.value = 1;
     return;
   }
