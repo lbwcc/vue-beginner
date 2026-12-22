@@ -200,9 +200,14 @@
           </div>
 
           <div class="panel-card" v-reveal="{ y: 18, duration: 0.44, delay: 0.08 }">
-            <div class="feed-card-list">
+            <div class="feed-card-list" ref="feedCardListRef">
+              <div
+                v-for="(columnPosts, columnIndex) in feedColumns"
+                :key="columnIndex"
+                class="feed-masonry-column"
+              >
               <article
-                v-for="post in filteredPosts"
+                v-for="post in columnPosts"
                 :key="post.id"
                 class="feed-card"
               >
@@ -319,6 +324,7 @@
                 </button>
               </div>
               </article>
+              </div>
             </div>
 
             <div v-if="filteredPosts.length === 0" class="empty-feed">
@@ -326,20 +332,11 @@
             </div>
           </div>
 
-          <div v-if="tab === 'visible' && !isMobileHome" class="panel-card pager-card" v-reveal="{ y: 12, duration: 0.34, delay: 0.1 }">
-            <el-pagination
-              background
-              layout="total, prev, pager, next, sizes"
-              :current-page="page"
-              :page-size="pageSize"
-              :page-sizes="[10, 20, 30]"
-              :total="total"
-              @current-change="handlePageChange"
-              @size-change="handlePageSizeChange"
-            />
-          </div>
-
-          <div v-if="tab === 'visible' && isMobileHome" class="panel-card pager-card mobile-pager-card" v-reveal="{ y: 12, duration: 0.34, delay: 0.1 }">
+          <div
+            v-if="tab === 'visible' && posts.length > 0"
+            ref="loadMoreSentinel"
+            class="panel-card pager-card mobile-pager-card"
+          >
             <div class="mobile-pager-meta">已加载 {{ posts.length }} / {{ total }}</div>
             <button
               class="ghost-btn mobile-load-more"
@@ -347,7 +344,7 @@
               :disabled="mobileLoadingMore || !hasMoreVisiblePosts"
               @click="handleMobileLoadMore"
             >
-              {{ mobileLoadingMore ? "加载中..." : (hasMoreVisiblePosts ? "加载更多" : "已加载全部") }}
+              {{ mobileLoadingMore ? "加载中..." : (hasMoreVisiblePosts ? "下滑加载更多" : "已加载全部") }}
             </button>
           </div>
         </div>
@@ -528,7 +525,7 @@
 </template>
 
 <script setup>
-import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { useRouter } from "vue-router";
 import { ElMessage, ElMessageBox } from "element-plus";
 import AppShell from "@/components/AppShell.vue";
@@ -562,6 +559,8 @@ const total = ref(0);
 const page = ref(1);
 const pageSize = ref(10);
 const mobileLoadingMore = ref(false);
+const loadMoreSentinel = ref(null);
+const infiniteObserver = ref(null);
 const searchKeyword = ref("");
 const selectedCategory = ref("全部");
 const expandedMap = ref({});
@@ -714,6 +713,35 @@ const filteredPosts = computed(() => {
       `${post.title || ""} ${displayContent(post.content)} ${post.authorName || ""}`.toLowerCase();
     return text.includes(keyword);
   });
+});
+
+// PC 多列：按全局序号横向轮询分列（1→列1, 2→列2 ...），列内自上而下
+const FEED_MIN_COLUMN_WIDTH = 320;
+const FEED_COLUMN_GAP = 16;
+const FEED_MAX_COLUMNS = 4;
+const feedCardListRef = ref(null);
+const feedColumnCount = ref(1);
+let feedResizeObserver = null;
+
+const updateFeedColumnCount = () => {
+  if (typeof window === "undefined") return;
+  const el = feedCardListRef.value;
+  if (!el || window.innerWidth <= 1024) {
+    feedColumnCount.value = 1;
+    return;
+  }
+  const width = el.clientWidth;
+  const count = Math.floor((width + FEED_COLUMN_GAP) / (FEED_MIN_COLUMN_WIDTH + FEED_COLUMN_GAP));
+  feedColumnCount.value = Math.min(FEED_MAX_COLUMNS, Math.max(1, count));
+};
+
+const feedColumns = computed(() => {
+  const count = feedColumnCount.value;
+  const columns = Array.from({ length: count }, () => []);
+  filteredPosts.value.forEach((post, index) => {
+    columns[index % count].push(post);
+  });
+  return columns;
 });
 
 const highlightedFeatures = computed(() => featureItems.value.slice(0, 6));
@@ -939,7 +967,7 @@ const refreshPostsOnly = async () => {
     await loadMyPosts();
     return;
   }
-  if (isMobileHome.value && page.value > 1) {
+  if (page.value > 1) {
     await reloadVisiblePostsUpToPage(page.value);
     return;
   }
@@ -955,17 +983,6 @@ const switchTab = async (nextTab) => {
   await reloadPosts();
 };
 
-const handlePageChange = async (nextPage) => {
-  page.value = nextPage;
-  await reloadPosts();
-};
-
-const handlePageSizeChange = async (nextSize) => {
-  pageSize.value = nextSize;
-  page.value = 1;
-  await reloadPosts();
-};
-
 const handleMobileLoadMore = async () => {
   if (mobileLoadingMore.value || !hasMoreVisiblePosts.value || tab.value !== "visible") {
     return;
@@ -977,6 +994,27 @@ const handleMobileLoadMore = async () => {
   } finally {
     mobileLoadingMore.value = false;
   }
+  // 短页面：新内容后哨兵仍在视口内时 IntersectionObserver 不会再次触发，手动续加载
+  await nextTick();
+  const el = loadMoreSentinel.value;
+  if (el && hasMoreVisiblePosts.value && tab.value === "visible") {
+    const rect = el.getBoundingClientRect();
+    if (rect.top < window.innerHeight + 200) await handleMobileLoadMore();
+  }
+};
+
+const setupInfiniteScroll = async () => {
+  await nextTick();
+  if (typeof IntersectionObserver === "undefined") return;
+  if (!infiniteObserver.value) {
+    infiniteObserver.value = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((e) => e.isIntersecting)) handleMobileLoadMore();
+      },
+      { rootMargin: "200px 0px" },
+    );
+  }
+  if (loadMoreSentinel.value) infiniteObserver.value.observe(loadMoreSentinel.value);
 };
 
 const visibilityText = (visibility) => {
@@ -1381,11 +1419,18 @@ const stopUnreadPolling = () => {
 
 onMounted(async () => {
   updateNotifyDialogMode();
+  updateFeedColumnCount();
   window.addEventListener("resize", updateNotifyDialogMode);
+  window.addEventListener("resize", updateFeedColumnCount);
+  if (typeof ResizeObserver !== "undefined" && feedCardListRef.value) {
+    feedResizeObserver = new ResizeObserver(() => updateFeedColumnCount());
+    feedResizeObserver.observe(feedCardListRef.value);
+  }
   window.addEventListener("focus", loadUnreadCount);
   pickRandomQuote();
   loadTodayWeather();
   await Promise.all([reloadPosts(), loadUnreadCount(), loadNotifications()]);
+  setupInfiniteScroll();
 
   if (!prefersReducedMotion() && forumMotionRoot.value) {
     forumMotionCtx = gsap.context(() => {
@@ -1442,6 +1487,9 @@ onMounted(async () => {
 
 onBeforeUnmount(() => {
   window.removeEventListener("resize", updateNotifyDialogMode);
+  window.removeEventListener("resize", updateFeedColumnCount);
+  feedResizeObserver?.disconnect();
+  feedResizeObserver = null;
   window.removeEventListener("focus", loadUnreadCount);
   stopUnreadPolling();
   if (imgObserver.value) {
@@ -1452,6 +1500,8 @@ onBeforeUnmount(() => {
   }
   forumMotionCtx?.revert();
   forumMotionCtx = null;
+  infiniteObserver.value?.disconnect();
+  infiniteObserver.value = null;
 });
 </script>
 
@@ -3330,20 +3380,23 @@ onBeforeUnmount(() => {
 
 /*APPLE_BLOCK_2*/
 
-/* PC 瀑布流：按容器实际宽度自动分列（每列至少 320px，最多 4 列），移动端保持单列 */
+/* 瀑布流列容器：列数由脚本按容器宽度计算（每列至少 320px，最多 4 列），帖子横向轮询分列 */
+.feed-masonry-column {
+  display: flex;
+  flex-direction: column;
+  gap: inherit;
+  min-width: 0;
+}
+
 @media (min-width: 1025px) {
   .feed-card-list {
-    display: block;
-    columns: 320px 4;
-    column-gap: 16px;
+    flex-direction: row;
+    align-items: flex-start;
+    gap: 16px;
   }
 
-  .feed-card {
-    break-inside: avoid;
-    -webkit-column-break-inside: avoid;
-    display: block;
-    width: 100%;
-    margin: 0 0 16px;
+  .feed-masonry-column {
+    flex: 1 1 0;
   }
 
   .feed-card .post-media:not(.single-image) {
