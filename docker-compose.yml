@@ -23,6 +23,8 @@ services:
       interval: 10s
       timeout: 5s
       retries: 10
+    networks:
+      - backend
 
   redis:
     image: redis:7-alpine
@@ -38,6 +40,8 @@ services:
       interval: 10s
       timeout: 5s
       retries: 10
+    networks:
+      - backend
 
   lb-server:
     build:
@@ -63,6 +67,8 @@ services:
       - type: bind
         source: ${HOST_UPLOADS_DIR:-D:/docker-data/lb-server/uploads}
         target: /app/uploads
+    networks:
+      - backend
 
   vue-app:
     build:
@@ -74,7 +80,13 @@ services:
       - "8080:80"
     depends_on:
       - lb-server
+    networks:
+      - backend
 
 volumes:
   mysql_data:
   redis_data:
+
+networks:
+  backend:
+    driver: bridge

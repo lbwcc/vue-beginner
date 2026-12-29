@@ -58,6 +58,7 @@
                 :percentage="percentOf(row)"
                 :status="progressStatus(row)"
                 :stroke-width="10"
+                :format="(p) => formatPercent(p)"
               />
               <span v-else class="muted">{{ row.dailyLimit === 0 ? '已禁用' : '不限' }}</span>
             </template>
@@ -152,8 +153,18 @@ const limitText = (row) => {
 }
 
 const percentOf = (row) => {
-  if (!(row.dailyLimit > 0)) return 0
-  return Math.min(100, Math.round(((row.usedTokens || 0) / row.dailyLimit) * 100))
+  const limit = Number(row.dailyLimit) || 0
+  const used = Number(row.usedTokens) || 0
+  if (!(limit > 0) || !(used > 0)) return 0
+  // 保留两位小数，避免小用量/大额度（如 6K/1M=0.6%）被 Math.round 抹成 0
+  return Math.min(100, Math.round((used / limit) * 10000) / 100)
+}
+
+const formatPercent = (p) => {
+  const num = Number(p) || 0
+  if (num === 0) return '0%'
+  if (num < 0.1) return '<0.1%'
+  return `${Number(num.toFixed(1))}%`
 }
 
 const progressStatus = (row) => {
