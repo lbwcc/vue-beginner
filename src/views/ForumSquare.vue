@@ -35,6 +35,7 @@
     </template>
 
     <div ref="forumMotionRoot" class="forum-dashboard">
+      <div ref="topSentinelRef" class="forum-top-sentinel"></div>
       <section v-if="!isMobileHome" class="hero-grid">
         <div class="hero-banner panel-card" v-reveal="{ y: 16, duration: 0.44 }">
           <div class="hero-copy">
@@ -521,12 +522,28 @@
       </div>
     </el-dialog>
 
+    <!-- 返回顶部按钮 -->
+    <div class="floating-actions">
+      <button
+        class="floating-btn back-to-top-btn"
+        type="button"
+        @click="backToTop"
+        :class="{ 'visible': showBackToTop }"
+        aria-label="返回顶部"
+        title="返回顶部"
+      >
+        <svg class="action-icon back-icon" viewBox="0 0 24 24" aria-hidden="true">
+          <path class="back-fill" d="M12 4l-8 8h6v8h4v-8h6z"/>
+        </svg>
+      </button>
+    </div>
+
   </AppShell>
 </template>
 
 <script setup>
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
-import { useRouter } from "vue-router";
+import { computed, nextTick, onActivated, onBeforeUnmount, onDeactivated, onMounted, ref, watch } from "vue";
+import { onBeforeRouteLeave, useRouter } from "vue-router";
 import { ElMessage, ElMessageBox } from "element-plus";
 import AppShell from "@/components/AppShell.vue";
 import RichTextViewer from "@/components/RichTextViewer.vue";
@@ -551,7 +568,46 @@ import { appEnv } from "@/config/env";
 import { useAppStore } from "@/stores/app";
 import { gsap, prefersReducedMotion } from "@/plugins/gsapMotion";
 
+defineOptions({ name: "ForumSquare" });
+
 const router = useRouter();
+let isPageActive = true;
+let savedScrollPositions = [];
+
+onBeforeRouteLeave(() => {
+  savedScrollPositions = [document.documentElement, document.body, document.getElementById("app")]
+    .filter(Boolean)
+    .map((element) => ({ element, top: element.scrollTop, left: element.scrollLeft }));
+});
+
+onActivated(async () => {
+  isPageActive = true;
+  await nextTick();
+  if (!isPageActive) return;
+  updateNotifyDialogMode();
+  updateFeedColumnCount();
+  for (const { element, top, left } of savedScrollPositions) {
+    element.scrollTo({ top, left, behavior: "instant" });
+  }
+  window.addEventListener("resize", updateNotifyDialogMode);
+  window.addEventListener("resize", updateFeedColumnCount);
+  window.addEventListener("focus", loadUnreadCount);
+  if (feedCardListRef.value) feedResizeObserver?.observe(feedCardListRef.value);
+  if (topSentinelRef.value) topSentinelObserver?.observe(topSentinelRef.value);
+  startUnreadPolling();
+  setupInfiniteScroll();
+});
+
+onDeactivated(() => {
+  isPageActive = false;
+  window.removeEventListener("resize", updateNotifyDialogMode);
+  window.removeEventListener("resize", updateFeedColumnCount);
+  window.removeEventListener("focus", loadUnreadCount);
+  stopUnreadPolling();
+  feedResizeObserver?.disconnect();
+  infiniteObserver.value?.disconnect();
+  topSentinelObserver?.disconnect();
+});
 const appStore = useAppStore();
 
 const tab = ref("visible");
@@ -582,6 +638,20 @@ const imgObserver = ref(null);
 const forumMotionRoot = ref(null);
 const LIST_PREVIEW_IMAGE_LIMIT = 9;
 let forumMotionCtx = null;
+const showBackToTop = ref(false);
+const topSentinelRef = ref(null);
+let topSentinelObserver = null;
+
+const backToTop = () => {
+  const containers = [document.documentElement, document.body, document.getElementById('app')];
+  for (const el of containers) {
+    if (el && el.scrollTop > 0) {
+      el.scrollTo({ top: 0, behavior: 'smooth' });
+      return;
+    }
+  }
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+};
 
 const featureItems = ref([
   { name: "天气预报", path: "/weather-detail", icon: "天", color: "#72b8f4" },
@@ -994,7 +1064,7 @@ const switchTab = async (nextTab) => {
 };
 
 const handleMobileLoadMore = async () => {
-  if (mobileLoadingMore.value || !hasMoreVisiblePosts.value || tab.value !== "visible") {
+  if (!isPageActive || mobileLoadingMore.value || !hasMoreVisiblePosts.value || tab.value !== "visible") {
     return;
   }
   mobileLoadingMore.value = true;
@@ -1015,7 +1085,7 @@ const handleMobileLoadMore = async () => {
 
 const setupInfiniteScroll = async () => {
   await nextTick();
-  if (typeof IntersectionObserver === "undefined") return;
+  if (!isPageActive || typeof IntersectionObserver === "undefined") return;
   if (!infiniteObserver.value) {
     infiniteObserver.value = new IntersectionObserver(
       (entries) => {
@@ -1409,6 +1479,7 @@ const updateNotifyDialogMode = () => {
 const startUnreadPolling = () => {
   if (
     typeof window === "undefined" ||
+    !isPageActive ||
     unreadTimerId.value ||
     !currentAccount.value
   ) {
@@ -1454,6 +1525,15 @@ onMounted(async () => {
   }
 
   startUnreadPolling();
+
+  // IntersectionObserver 控制返回顶部按钮
+  if (topSentinelRef.value) {
+    topSentinelObserver = new IntersectionObserver(
+      ([entry]) => { showBackToTop.value = !entry.isIntersecting; },
+      { threshold: 0 }
+    );
+    topSentinelObserver.observe(topSentinelRef.value);
+  }
 
   // 开发时：观察 feed 列表中 <img> 的 src 属性变化，帮助定位重复请求来源
   if (typeof window !== "undefined") {
@@ -1512,10 +1592,90 @@ onBeforeUnmount(() => {
   forumMotionCtx = null;
   infiniteObserver.value?.disconnect();
   infiniteObserver.value = null;
+  topSentinelObserver?.disconnect();
+  topSentinelObserver = null;
 });
 </script>
 
 <style lang="less" scoped>
+.forum-top-sentinel {
+  height: 0;
+  width: 0;
+  pointer-events: none;
+}
+
+/* 返回顶部悬浮按钮 */
+.floating-actions {
+  position: fixed;
+  right: 24px;
+  bottom: 32px;
+  z-index: 100;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+@media (max-width: 1100px) {
+  .floating-actions {
+    bottom: calc(96px + env(safe-area-inset-bottom, 0px));
+  }
+}
+
+.floating-btn {
+  width: 46px;
+  height: 46px;
+  border-radius: 50%;
+  border: 1px solid rgba(210, 190, 178, 0.8);
+  background: rgba(255, 252, 248, 0.92);
+  backdrop-filter: blur(8px);
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 4px 16px rgba(166, 139, 117, 0.18);
+  transition: transform 0.2s ease, box-shadow 0.2s ease, background 0.2s ease;
+}
+
+.floating-btn:hover {
+  background: rgba(0, 102, 204, 0.08);
+  transform: translateY(-2px);
+  box-shadow: 0 6px 20px rgba(166, 139, 117, 0.24);
+}
+
+.floating-btn:active {
+  transform: scale(0.96);
+}
+
+.floating-btn .action-icon {
+  width: 24px;
+  height: 24px;
+  fill: none;
+  stroke: #b8a49e;
+  stroke-width: 2;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+  transition: stroke 0.22s ease;
+}
+
+.floating-btn:hover .action-icon {
+  stroke: #0066cc;
+}
+
+.back-to-top-btn {
+  opacity: 0;
+  visibility: hidden;
+  transform: translateY(12px);
+  transition: opacity 0.3s cubic-bezier(0.34, 1.56, 0.64, 1),
+              visibility 0.3s cubic-bezier(0.34, 1.56, 0.64, 1),
+              transform 0.3s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+.back-to-top-btn.visible {
+  opacity: 1;
+  visibility: visible;
+  transform: translateY(0);
+}
+
 .forum-dashboard {
   display: flex;
   flex-direction: column;

@@ -102,7 +102,10 @@
             </div>
           </div>
 
-          <div class="comment-body">{{ comment.content }}</div>
+          <div class="comment-body">{{ commentText(comment.content) }}</div>
+          <div v-if="commentImages(comment.content).length" class="floating-comment-images">
+            <el-image v-for="(url, index) in commentImages(comment.content)" :key="index" :src="url" :preview-src-list="commentImages(comment.content)" :initial-index="index" preview-teleported fit="cover" class="comment-attached-image" />
+          </div>
 
           <div v-if="flattenReplies(comment.children || []).length" class="reply-preview">
             <div
@@ -113,7 +116,10 @@
             >
               <div class="reply-line">
                 <span class="reply-author">{{ child.authorName || ('用户' + child.userId) }}</span>
-                <span>：{{ child.content }}</span>
+                <span>：{{ commentText(child.content) }}</span>
+              </div>
+              <div v-if="commentImages(child.content).length" class="floating-comment-images">
+                <el-image v-for="(url, index) in commentImages(child.content)" :key="index" :src="url" :preview-src-list="commentImages(child.content)" :initial-index="index" preview-teleported fit="cover" class="comment-attached-image" />
               </div>
               <div class="reply-actions">
                 <button class="mini-btn" type="button" @click="startReply(child)">回复</button>
@@ -196,8 +202,39 @@
           </svg>
         </button>
 
+        <Transition name="comment-toggle" mode="out-in" @after-enter="focusCommentControl">
+        <form
+          v-if="post && showFloatingCommentInput"
+          key="composer"
+          class="floating-comment-panel"
+          aria-label="评论输入框"
+          @submit.prevent="submitComment"
+          @keydown.esc="closeCommentInput"
+        >
+          <div class="floating-comment-header">
+            <strong>{{ replyTarget ? '回复 ' + (replyTarget.authorName || '用户') : '发表评论' }}</strong>
+            <button type="button" class="text-btn" @click="closeCommentInput">收起</button>
+          </div>
+          <button v-if="replyTarget" type="button" class="text-btn" @click="cancelReplyTarget">取消回复</button>
+          <textarea ref="commentTextareaRef" v-model="commentDraft" class="floating-comment-textarea" aria-label="评论内容" placeholder="写下你的评论，也可以添加图片…" :disabled="submittingComment" />
+          <div v-if="uploadedImages.length" class="floating-comment-images">
+            <div v-for="(image, index) in uploadedImages" :key="image.previewUrl" class="floating-comment-image">
+              <img :src="image.previewUrl" alt="待发送的评论图片" />
+              <button type="button" :aria-label="`移除第 ${index + 1} 张图片`" :disabled="submittingComment || uploadingImages" @click="removeUploadedImage(index)">×</button>
+            </div>
+          </div>
+          <div class="floating-comment-footer">
+            <label class="floating-image-picker">
+              {{ uploadingImages ? '上传中…' : `添加图片 ${uploadedImages.length}/9` }}
+              <input type="file" accept="image/*" multiple :disabled="uploadingImages || submittingComment || uploadedImages.length >= 9" @change="handleImageUpload" />
+            </label>
+            <button class="floating-comment-submit" type="submit" :disabled="uploadingImages || submittingComment || (!commentDraft.trim() && !uploadedImages.length)">{{ submittingComment ? '发送中…' : '发送' }}</button>
+          </div>
+        </form>
         <button
-          v-if="post"
+          v-else-if="post"
+          key="comment-button"
+          ref="commentInputRef"
           class="floating-btn comment-action-btn"
           type="button"
           @click="scrollToCommentInput"
@@ -205,11 +242,14 @@
           :title="replyTarget ? '编辑回复' : '发表评论'"
         >
           <svg class="action-icon comment-icon" viewBox="0 0 24 24" aria-hidden="true">
-            <path class="comment-fill" d="M20 2H4c-1.1 0-2 .9-2 2v18l4-4h14c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2z"/>
-            <path class="comment-outline" d="M20 2H4c-1.1 0-2 .9-2 2v18l4-4h14c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2z"/>
+            <path class="comment-fill comment-outline" d="M7 4h10a4 4 0 0 1 4 4v6a4 4 0 0 1-4 4H9l-5 3v-5a4 4 0 0 1-1-2V8a4 4 0 0 1 4-4Z"/>
+            <circle class="comment-dot" cx="8" cy="11" r="1"/>
+            <circle class="comment-dot" cx="12" cy="11" r="1"/>
+            <circle class="comment-dot" cx="16" cy="11" r="1"/>
           </svg>
           <span class="floating-badge" v-if="replyTarget">编辑</span>
         </button>
+        </Transition>
 
         <button
           class="floating-btn back-to-top-btn"
@@ -243,7 +283,7 @@ import {
   listForumCommentsApi,
 } from '@/api/forumApi'
 import { normalizeFileUrl } from '@/utils/fileUrl'
-import { parsePostMixedV2 } from '@/utils/postContent'
+import { parsePostMixedV2, POST_MIXED_V2_PREFIX } from '@/utils/postContent'
 import { uploadFileApi } from '@/api/fileApi'
 import { gsap, prefersReducedMotion } from '@/plugins/gsapMotion'
 
@@ -291,14 +331,24 @@ const checkMobile = () => {
   isMobile.value = window.innerWidth <= 768
 }
 
+const uploadingImages = ref(false)
+const submittingComment = ref(false)
+
+const focusCommentControl = () => {
+  const control = showFloatingCommentInput.value ? commentTextareaRef.value : commentInputRef.value
+  control?.focus({ preventScroll: true })
+}
+
 const scrollToCommentInput = () => {
-  if (commentInputRef.value) {
-    commentInputRef.value.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
+  if (showFloatingCommentInput.value) {
+    nextTick(focusCommentControl)
+  } else {
     showFloatingCommentInput.value = true
-    nextTick(() => {
-      commentTextareaRef.value?.focus()
-    })
   }
+}
+
+const closeCommentInput = () => {
+  showFloatingCommentInput.value = false
 }
 
 const resolveImageMeta = (item) => {
@@ -496,9 +546,7 @@ const handleLikeClick = async (event) => {
 
 const startReply = (comment) => {
   replyTarget.value = comment
-  nextTick(() => {
-    commentTextareaRef.value?.focus()
-  })
+  scrollToCommentInput()
 }
 
 const flattenReplies = (children, depth = 1) => {
@@ -543,8 +591,8 @@ const handleImageUpload = async (event) => {
     return
   }
 
-  // 显示上传进度提示
-  const loading = ElMessage.loading({
+  uploadingImages.value = true
+  const loading = ElMessage.info({
     message: `正在上传 ${imageFiles.length} 张图片...`,
     duration: 0,
   })
@@ -557,17 +605,16 @@ const handleImageUpload = async (event) => {
 
       const res = await uploadFileApi(formData)
       const url = res?.data?.url || res?.url || res?.data?.data?.url
-      if (url) {
-        newImages.push({ file, url, previewUrl: URL.createObjectURL(file) })
-      }
+      if (!url) throw new Error('上传接口未返回图片地址')
+      uploadedImages.value.push({ url, previewUrl: URL.createObjectURL(file) })
+      newImages.push(url)
     }
-    uploadedImages.value = [...uploadedImages.value, ...newImages]
     ElMessage.success(`上传成功 ${newImages.length} 张图片`)
   } catch (err) {
     ElMessage.error('图片上传失败，请重试')
   } finally {
     loading.close()
-    // Reset input to allow re-uploading same files
+    uploadingImages.value = false
     event.target.value = ''
   }
 }
@@ -575,6 +622,7 @@ const handleImageUpload = async (event) => {
 const cancelComment = () => {
   commentDraft.value = ''
   replyTarget.value = null
+  uploadedImages.value.forEach(image => URL.revokeObjectURL(image.previewUrl))
   uploadedImages.value = []
 }
 
@@ -585,6 +633,9 @@ const removeUploadedImage = (index) => {
   }
   uploadedImages.value.splice(index, 1)
 }
+
+const commentText = (content) => parsePostMixedV2(content)?.textBlocks.join('\n') ?? content
+const commentImages = (content) => (parsePostMixedV2(content)?.imageItems || []).map(item => normalizeFileUrl(item.url))
 
 const cancelReplyTarget = () => {
   replyTarget.value = null
@@ -597,15 +648,23 @@ const submitComment = async () => {
     return
   }
 
-  const imageUrls = uploadedImages.value.map(img => img.url)
-  const payload = replyTarget.value
-    ? { content, parentId: replyTarget.value.id, imageUrls }
-    : { content, imageUrls }
+  if (uploadingImages.value || submittingComment.value) return
+  const images = uploadedImages.value.map(img => ({ type: 'image', url: img.url }))
+  const savedContent = images.length
+    ? POST_MIXED_V2_PREFIX + JSON.stringify([{ type: 'text', content }, ...images])
+    : content
+  const payload = { content: savedContent, ...(replyTarget.value ? { parentId: replyTarget.value.id } : {}) }
 
-  await addForumCommentApi(postId.value, payload)
-  ElMessage.success('评论成功')
-  cancelComment()
-  await Promise.all([loadPost(), loadComments(1)])
+  submittingComment.value = true
+  try {
+    await addForumCommentApi(postId.value, payload)
+    ElMessage.success('评论成功')
+    cancelComment()
+    closeCommentInput()
+    await Promise.all([loadPost(), loadComments(1)])
+  } finally {
+    submittingComment.value = false
+  }
 }
 
 const removeComment = async (comment) => {
@@ -1160,28 +1219,36 @@ onBeforeUnmount(() => {
   overflow: visible;
 }
 
-.comment-fill {
-  fill: #fef4ef;
-  transition: fill 0.22s ease;
-}
-
 .comment-outline {
-  fill: none;
-  stroke: #b8a49e;
+  fill: #fef4ef;
+  stroke: #8e756b;
   stroke-width: 1.8;
   stroke-linejoin: round;
   stroke-linecap: round;
-  transition: stroke 0.22s ease;
+  transition: stroke 0.22s ease, fill 0.22s ease;
 }
 
 .comment-dot {
-  fill: #b8a49e;
+  fill: #8e756b;
+  stroke: none;
   transition: fill 0.22s ease;
 }
 
-.comment-input:hover .comment-fill { fill: #ffe8db; }
-.comment-input:hover .comment-outline { stroke: #d49b8a; }
-.comment-input:hover .comment-dot { fill: #d49b8a; }
+.comment-action-btn:hover .comment-outline,
+.comment-action-btn:focus-visible .comment-outline {
+  fill: #eaf3ff;
+  stroke: #0066cc;
+}
+
+.comment-action-btn:hover .comment-dot,
+.comment-action-btn:focus-visible .comment-dot {
+  fill: #0066cc;
+}
+
+.comment-action-btn:focus-visible {
+  outline: 2px solid #0066cc;
+  outline-offset: 3px;
+}
 
 /* 心形点赞图标 */
 .like-icon {
@@ -1519,6 +1586,142 @@ onBeforeUnmount(() => {
   box-shadow: none;
 }
 
+.floating-comment-panel {
+  pointer-events: auto;
+  box-sizing: border-box;
+  width: min(360px, calc(100vw - 32px));
+  max-height: calc(100dvh - 180px);
+  overflow-y: auto;
+  padding: 16px;
+  border: 1px solid #e3d6ce;
+  border-radius: 20px;
+  background: #fff;
+  box-shadow: 0 12px 36px rgba(72, 47, 33, 0.16);
+  transform-origin: bottom right;
+}
+
+.floating-comment-header,
+.floating-comment-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.floating-comment-textarea {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 100px;
+  margin: 12px 0;
+  padding: 10px;
+  resize: vertical;
+  border: 1px solid #e3d6ce;
+  border-radius: 12px;
+  font: inherit;
+  background: #fffcfa;
+}
+
+.floating-comment-textarea:focus-visible {
+  outline: 2px solid #0066cc;
+  outline-offset: 1px;
+}
+
+.floating-comment-images {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.floating-comment-image {
+  position: relative;
+}
+
+.floating-comment-image img,
+.comment-attached-image {
+  display: block;
+  width: 72px;
+  height: 72px;
+  object-fit: cover;
+  border-radius: 8px;
+}
+
+.floating-comment-image button {
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: 24px;
+  height: 24px;
+  border: 0;
+  border-radius: 50%;
+  background: #fff;
+  cursor: pointer;
+}
+
+.floating-image-picker {
+  position: relative;
+  color: #0066cc;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.floating-image-picker input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.floating-image-picker:focus-within {
+  outline: 2px solid #0066cc;
+  outline-offset: 4px;
+}
+
+.floating-comment-submit {
+  padding: 9px 20px;
+  border: 0;
+  border-radius: 10px;
+  background: #0066cc;
+  color: #fff;
+  cursor: pointer;
+}
+
+.floating-comment-submit:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.comment-toggle-enter-active,
+.comment-toggle-leave-active {
+  transition: opacity 180ms ease, transform 220ms cubic-bezier(0.22, 1, 0.36, 1);
+  transform-origin: bottom right;
+}
+
+.comment-toggle-leave-active {
+  pointer-events: none;
+}
+
+.comment-toggle-enter-from,
+.comment-toggle-leave-to {
+  opacity: 0;
+  transform: translateY(8px) scale(0.9);
+}
+
+.floating-btn.comment-toggle-enter-active,
+.floating-btn.comment-toggle-leave-active {
+  transition: opacity 140ms ease, transform 180ms ease;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .comment-toggle-enter-active,
+  .comment-toggle-leave-active,
+  .floating-btn.comment-toggle-enter-active,
+  .floating-btn.comment-toggle-leave-active {
+    transition: none;
+  }
+}
+
 /* ============ 右下角悬浮按钮 ============ */
 .floating-actions {
   position: fixed;
@@ -1526,6 +1729,7 @@ onBeforeUnmount(() => {
   bottom: 16px;
   display: flex;
   flex-direction: column;
+  align-items: flex-end;
   gap: 12px;
   z-index: 50;
   pointer-events: none;

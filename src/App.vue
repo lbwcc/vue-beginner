@@ -3,7 +3,9 @@
     <router-view v-slot="{ Component, route }">
       <Suspense>
         <Transition name="route-fade" mode="out-in">
-          <component :is="Component" :key="route.fullPath" />
+          <KeepAlive :include="['ForumSquare', 'ForumPostDetail'].includes(route.name) ? ['ForumSquare'] : []">
+            <component :is="Component" :key="route.fullPath" />
+          </KeepAlive>
         </Transition>
         <template #fallback>
           <PageSkeleton :count="8" />

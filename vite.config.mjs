@@ -203,7 +203,20 @@ export default defineConfig(({ mode }) => {
   return {
     plugins: [vue(), createLive2DModelManifestPlugin(), createSockJsUnloadPatchPlugin(), createVueRouterUnloadPatchPlugin()],
     optimizeDeps: {
-      exclude: ['sockjs-client', 'vue-router'],
+      include: ['sockjs-client/dist/sockjs'],
+      exclude: ['vue-router'],
+      esbuildOptions: {
+        plugins: [{
+          name: 'patch-sockjs-unload-prebundle',
+          setup(build) {
+            build.onLoad({ filter: /[\\/]sockjs-client[\\/]dist[\\/]sockjs\.js$/ }, async ({ path: filePath }) => ({
+              contents: (await fs.readFile(filePath, 'utf8'))
+                .replace(SOCKJS_UNLOAD_EVENT_RE, 'if (!isChromePackagedApp) {}'),
+              loader: 'js',
+            }))
+          },
+        }],
+      },
     },
     resolve: {
       alias: {
