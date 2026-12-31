@@ -546,6 +546,7 @@ import { getCurrentAccount, isFrontendAdmin } from "@/utils/auth";
 import { parsePostMixedV2, POST_MIXED_V2_PREFIX } from "@/utils/postContent";
 import { normalizeFileUrl } from "@/utils/fileUrl";
 import { getWeatherNow, getWeatherForecast } from "@/api/weatherApi";
+import { wgs84ToGcj02, reverseGeocodeName } from "@/utils/geolocation";
 import { appEnv } from "@/config/env";
 import { useAppStore } from "@/stores/app";
 import { gsap, prefersReducedMotion } from "@/plugins/gsapMotion";
@@ -622,11 +623,15 @@ const resolveWeatherLocation = () =>
       return;
     }
     navigator.geolocation.getCurrentPosition(
-      ({ coords }) =>
+      async ({ coords }) => {
+        // 浏览器给的是 WGS-84，高德和天气接口都要 GCJ-02
+        const [lng, lat] = wgs84ToGcj02(coords.longitude, coords.latitude);
+        const name = await reverseGeocodeName(lng.toFixed(6), lat.toFixed(6));
         resolve({
-          location: `${coords.longitude.toFixed(2)},${coords.latitude.toFixed(2)}`,
-          label: "当前位置",
-        }),
+          location: `${lng.toFixed(2)},${lat.toFixed(2)}`,
+          label: name || "当前位置",
+        });
+      },
       () => resolve({ location: DEFAULT_WEATHER_LOCATION, label: "北京" }),
       { timeout: 5000 },
     );

@@ -196,7 +196,7 @@ function createVueRouterUnloadPatchPlugin() {
 
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), '')
-  const basePath = env.VITE_BASE_PATH || '/vue-beginner/'
+  const basePath = env.VITE_BASE_PATH || './'
   const backendProxyTarget = env.VITE_BACKEND_PROXY_TARGET || 'http://127.0.0.1:8088'
   const chatProxyTarget = env.VITE_CHAT_SERVER_URL || 'http://localhost:3001'
 

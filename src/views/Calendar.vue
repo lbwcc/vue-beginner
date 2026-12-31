@@ -2,7 +2,7 @@
   <AppShell
     title="日历"
     eyebrow="日历 / 黄历 / 天气"
-    subtitle="保留原有黄历、备注和天气联动逻辑，同时把界面包装成更接近设计稿的卡片式工作台。"
+    subtitle=""
     active-section="calendar"
   >
     <template #header-actions>
@@ -32,13 +32,16 @@
         </div>
       <Transition :name="viewTransitionName" mode="out-in">
       <div v-if="viewMode === 'month'" key="calendar-month" class="calendar-mode calendar-mode-month">
-      <Transition :name="monthTransitionName" mode="out-in">
-      <div :key="`${year}-${month}`" class="calendar">
-        <div class="calendar-header">
-          <button @click="prevMonth"> < </button>
-          <span>{{ year }}年{{ month + 1 }}月</span>
-          <button @click="nextMonth"> > </button>
-        </div>
+      <div class="calendar-header">
+        <button class="calendar-nav-btn is-prev" @click="prevMonth" aria-label="上个月" title="上个月">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7" /></svg>
+        </button>
+        <span class="calendar-header-title">{{ year }}年{{ month + 1 }}月</span>
+        <button class="calendar-nav-btn is-next" @click="nextMonth" aria-label="下个月" title="下个月">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7" /></svg>
+        </button>
+      </div>
+      <div class="calendar">
         <div class="calendar-grid" @click.self="resetEnlargedDay">
           <div class="calendar-cell header" v-for="d in weekDays" :key="d">{{ d }}</div>
           <div
@@ -46,7 +49,7 @@
             :key="idx"
             class="calendar-cell"
             :class=" [
-              { today: isToday(day), marked: isMarked(day), holiday: isHoliday(day)?.type === 'holiday', workday: isHoliday(day)?.type === 'work', 'cell-disabled': day <= 0 },
+              { today: isToday(day), selected: day > 0 && day === selectedDay, marked: isMarked(day), holiday: isHoliday(day)?.type === 'holiday', workday: isHoliday(day)?.type === 'work', 'cell-disabled': day <= 0 },
               isMarked(day) && marks[`${year}-${month + 1}-${day}`] ? 'has-remark' : ''
             ]"
             @click="day > 0 && handleCellClick(day)"
@@ -58,8 +61,9 @@
             </template>
             <template v-else>
               <span class="cell-day-num">{{ day > 0 ? day : '' }}</span>
-              <span v-if="day > 0" class="cell-lunar-day">{{ getCellLunar(day) }}</span>
-              <div v-if="isHoliday(day) && day > 0" class="holiday-label-full">{{ isHoliday(day).name }}</div>
+              <span v-if="day > 0 && isHoliday(day)" class="cell-holiday-badge">{{ isHoliday(day).type === 'holiday' ? '休' : '班' }}</span>
+              <span v-if="day > 0 && isHoliday(day)" class="cell-lunar-day cell-holiday-name" :title="isHoliday(day).name">{{ isHoliday(day).name.replace(/（补班）$/, '') }}</span>
+              <span v-else-if="day > 0" class="cell-lunar-day">{{ getCellLunar(day) }}</span>
               <div v-if="isDueDate(day)" class="pregnancy-due-label">预产期</div>
               <div v-else-if="getPregnancyWeekLabel(day)" class="pregnancy-week-label">{{ getPregnancyWeekLabel(day) }}</div>
               <div v-if="getWeatherIcon(day) && day > 0" class="weather-icon">
@@ -69,7 +73,6 @@
           </div>
         </div>
       </div>
-      </Transition>
       <Transition name="calendar-panel-rise">
       <div v-if="dialogDay > 0 && dialogLunarData" class="lunar-panel">
         <!-- 公历日期 + 公历节日 -->
@@ -143,9 +146,13 @@
       >
         <div class="day-swipe-track" :style="daySwipeTrackStyle">
         <div class="day-view-nav">
-          <button @click="prevDay" class="day-nav-btn">&#8249;</button>
+          <button @click="prevDay" class="day-nav-btn" aria-label="前一天" title="前一天">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7" /></svg>
+          </button>
           <span class="day-view-nav-date">{{ year }}年{{ month + 1 }}月</span>
-          <button @click="nextDay" class="day-nav-btn">&#8250;</button>
+          <button @click="nextDay" class="day-nav-btn" aria-label="后一天" title="后一天">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7" /></svg>
+          </button>
         </div>
         <!-- 大日期卡片 -->
         <div class="day-card" :class="{ 'day-card-holiday-bg': isHoliday(selectedDay)?.type === 'holiday', 'day-card-workday-bg': isHoliday(selectedDay)?.type === 'work', 'day-card-today-bg': isToday(selectedDay) }">
@@ -293,7 +300,6 @@ export default {
       dialogLunarData: null,
       viewMode: 'month', // 'month' | 'day'
       viewTransitionName: 'calendar-mode-fade',
-      monthTransitionName: 'calendar-month-forward',
       touchStartX: 0,
       touchStartY: 0,
       daySwipeOffsetX: 0,
@@ -522,7 +528,6 @@ export default {
       return null;
     },
     prevMonth() {
-      this.monthTransitionName = 'calendar-month-back';
       if (this.month === 0) {
         this.year--;
         this.month = 11;
@@ -534,7 +539,6 @@ export default {
       this.fetchHolidays();
     },
     nextMonth() {
-      this.monthTransitionName = 'calendar-month-forward';
       if (this.month === 11) {
         this.year++;
         this.month = 0;
@@ -907,25 +911,6 @@ export default {
 .calendar-mode-fade-enter-from,
 .calendar-mode-fade-leave-to {
   opacity: 0;
-}
-
-.calendar-month-forward-enter-active,
-.calendar-month-forward-leave-active,
-.calendar-month-back-enter-active,
-.calendar-month-back-leave-active {
-  transition: opacity 0.26s ease, transform 0.28s ease;
-}
-
-.calendar-month-forward-enter-from,
-.calendar-month-back-leave-to {
-  opacity: 0;
-  transform: translateX(22px);
-}
-
-.calendar-month-forward-leave-to,
-.calendar-month-back-enter-from {
-  opacity: 0;
-  transform: translateX(-22px);
 }
 
 .calendar-panel-rise-enter-active,
@@ -2258,5 +2243,142 @@ button:disabled,
 }
 .pregnancy-link:hover {
   background: #fffbeb !important;
+}
+
+/* ========== 节假日 / 补班 单元格 ========== */
+.calendar-cell:not(.header).holiday {
+  background: var(--holiday, #f8d0d6);
+  border-color: var(--holiday-border, #e9546b);
+  color: var(--holiday-text, #e9546b);
+}
+.calendar-cell:not(.header).workday {
+  background: var(--workday, #e9f1f6);
+  border-color: var(--workday-border, #177cb0);
+  color: var(--workday-text, #177cb0);
+}
+.calendar-cell:not(.header).today {
+  border-color: var(--primary, #0066cc);
+}
+.cell-holiday-badge {
+  position: absolute;
+  top: 2px;
+  right: 3px;
+  font-size: 9px;
+  line-height: 1;
+  padding: 1px 2px;
+  border-radius: 3px;
+  color: #fff;
+  background: var(--holiday-text, #e9546b);
+  pointer-events: none;
+}
+.calendar-cell.workday .cell-holiday-badge {
+  background: var(--workday-text, #177cb0);
+}
+.cell-lunar-day.cell-holiday-name {
+  color: var(--holiday-text, #e9546b);
+  font-weight: 600;
+}
+.calendar-cell.workday .cell-holiday-name {
+  color: var(--workday-text, #177cb0);
+}
+
+/* ========== 选中状态 ========== */
+.calendar-cell:not(.header).selected {
+  border-color: var(--primary, #0066cc);
+  box-shadow: 0 0 0 2px var(--primary, #0066cc);
+  z-index: 1;
+}
+.calendar-cell.selected .cell-day-num {
+  font-weight: 700;
+}
+
+/* ========== 月份翻页按钮 ========== */
+.calendar-header {
+  gap: 12px;
+  padding: 10px 0 14px;
+}
+.calendar-header-title {
+  display: inline-block;
+  min-width: 7.5em;
+  text-align: center;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  font-variant-numeric: tabular-nums;
+}
+.calendar-header .calendar-nav-btn,
+.day-view-nav .day-nav-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 40px;
+  height: 40px;
+  min-width: 40px;
+  min-height: 40px;
+  padding: 0;
+  margin: 0;
+  border: 1px solid var(--divider-soft, #f0f0f0);
+  border-radius: 50%;
+  background: #fff;
+  color: var(--primary, #0066cc);
+  box-shadow: none;
+  font-size: 14px;
+  line-height: 1;
+  cursor: pointer;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+/* 鼠标点击后按钮会保留焦点，旧样式 button:focus 会把背景刷成主题色，
+   所以这里显式把焦点态复位（优先级高于旧规则），只在键盘聚焦时显示焦点环 */
+.calendar-header .calendar-nav-btn:focus,
+.day-view-nav .day-nav-btn:focus {
+  background: #fff;
+  border-color: var(--divider-soft, #f0f0f0);
+  color: var(--primary, #0066cc);
+  outline: none;
+}
+.calendar-header .calendar-nav-btn:focus:hover,
+.calendar-header .calendar-nav-btn:hover,
+.day-view-nav .day-nav-btn:focus:hover,
+.day-view-nav .day-nav-btn:hover {
+  background: var(--cell-hover, #f5f9ff);
+  border-color: var(--primary, #0066cc);
+  color: var(--primary, #0066cc);
+}
+.calendar-header .calendar-nav-btn:focus:active,
+.calendar-header .calendar-nav-btn:active,
+.day-view-nav .day-nav-btn:focus:active,
+.day-view-nav .day-nav-btn:active {
+  background: var(--primary, #0066cc);
+  border-color: var(--primary, #0066cc);
+  color: #fff;
+}
+.calendar-header .calendar-nav-btn:focus-visible,
+.day-view-nav .day-nav-btn:focus-visible {
+  outline: 2px solid rgba(0, 113, 227, 0.35);
+  outline-offset: 3px;
+}
+.calendar-header .calendar-nav-btn svg,
+.day-view-nav .day-nav-btn svg {
+  width: 18px;
+  height: 18px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+@media (max-width: 640px) {
+  .calendar-header .calendar-nav-btn,
+  .day-view-nav .day-nav-btn {
+    width: 36px;
+    height: 36px;
+    min-width: 36px;
+    min-height: 36px;
+  }
+  .calendar-header .calendar-nav-btn svg,
+  .day-view-nav .day-nav-btn svg {
+    width: 16px;
+    height: 16px;
+  }
 }
 </style>

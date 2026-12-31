@@ -1,5 +1,6 @@
 <template>
   <div ref="detailMotionRoot" class="detail-page">
+    <div ref="topSentinelRef" class="detail-top-sentinel"></div>
     <header class="detail-topbar">
       <button class="back-btn" type="button" @click="goBack">返回</button>
       <!-- <div class="top-actions">
@@ -76,7 +77,8 @@
         <div class="post-meta skeleton-line skeleton-line-meta"></div>
       </section>
 
-      <section class="comment-section">
+      <aside class="comment-sidebar">
+        <section ref="commentSectionRef" class="comment-section">
         <h2>全部评论 {{ commentTotal }}</h2>
 
         <div v-for="comment in commentList" :key="comment.id" class="comment-card">
@@ -168,41 +170,62 @@
             @current-change="handleCommentPageChange"
           />
         </div>
-      </section>
-    </main>
+        </section>
 
-    <footer class="bottom-bar">
-      <button class="comment-input icon-action-btn" type="button" @click="handleCommentInputClick" @mouseenter="handleIconHover($event, true)" @mouseleave="handleIconHover($event, false)" aria-label="参与讨论" title="参与讨论">
-        <svg class="action-icon comment-icon" viewBox="0 0 24 24" aria-hidden="true">
-          <path class="comment-fill" d="M5 6.5A2.5 2.5 0 0 1 7.5 4h9A2.5 2.5 0 0 1 19 6.5v6A2.5 2.5 0 0 1 16.5 15H11l-4 3v-3H7.5A2.5 2.5 0 0 1 5 12.5Z"/>
-          <path class="comment-outline" d="M5 6.5A2.5 2.5 0 0 1 7.5 4h9A2.5 2.5 0 0 1 19 6.5v6A2.5 2.5 0 0 1 16.5 15H11l-4 3v-3H7.5A2.5 2.5 0 0 1 5 12.5Z"/>
-          <circle class="comment-dot" cx="9" cy="9.75" r="0.9"/>
-          <circle class="comment-dot" cx="12" cy="9.75" r="0.9"/>
-          <circle class="comment-dot" cx="15" cy="9.75" r="0.9"/>
-        </svg>
-      </button>
-      <button class="metric-btn icon-action-btn like-action-btn" type="button" @click="handleLikeClick" @mouseenter="handleIconHover($event, true)" @mouseleave="handleIconHover($event, false)" :class="{ liked: post?.likedByMe }" :aria-label="post?.likedByMe ? '已点赞' : '点赞'" :title="post?.likedByMe ? '已点赞' : '点赞'">
-        <svg class="action-icon like-icon" viewBox="0 0 24 24" aria-hidden="true">
-          <path class="like-fill" d="M12 21.35 10.55 20.03C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 17.5 3 20.58 3 23 5.42 23 8.5c0 3.78-3.4 6.86-8.55 11.54Z"/>
-          <path class="like-outline" d="M12 21.35 10.55 20.03C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 17.5 3 20.58 3 23 5.42 23 8.5c0 3.78-3.4 6.86-8.55 11.54Z"/>
-          <path class="like-spark" d="M20 2.2 20.32 3.48 21.6 3.8 20.32 4.12 20 5.4 19.68 4.12 18.4 3.8 19.68 3.48Z"/>
-        </svg>
-      </button>
-    </footer>
+        <!-- 评论区下方的占位空间，用于悬浮按钮 -->
+        <div class="comment-placeholder"></div>
+      </aside>
+      </main>
 
-    <el-dialog v-model="commentDialogVisible" title="发表评论" width="90%" :close-on-click-modal="false">
-      <div v-if="replyTarget" class="reply-target">回复：{{ replyTarget.authorName || ('用户' + replyTarget.userId) }}</div>
-      <el-input
-        v-model="commentDraft"
-        type="textarea"
-        :autosize="{ minRows: 3, maxRows: 6 }"
-        placeholder="输入评论内容"
-      />
-      <template #footer>
-        <el-button @click="cancelComment">取消</el-button>
-        <el-button type="primary" @click="submitComment">发布</el-button>
-      </template>
-    </el-dialog>
+      <!-- 右下角悬浮按钮组 -->
+      <div class="floating-actions">
+        <button
+          class="floating-btn like-action-btn"
+          type="button"
+          @click="handleLikeClick"
+          @mouseenter="handleIconHover($event, true)"
+          @mouseleave="handleIconHover($event, false)"
+          :class="{ liked: post?.likedByMe }"
+          :aria-label="post?.likedByMe ? '已点赞' : '点赞'"
+          :title="post?.likedByMe ? '已点赞' : '点赞'"
+        >
+          <svg class="action-icon like-icon" viewBox="0 0 24 24" aria-hidden="true">
+            <path class="like-fill" d="M12 21.35 10.55 20.03C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 17.5 3 20.58 3 23 5.42 23 8.5c0 3.78-3.4 6.86-8.55 11.54Z"/>
+            <path class="like-outline" d="M12 21.35 10.55 20.03C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 17.5 3 20.58 3 23 5.42 23 8.5c0 3.78-3.4 6.86-8.55 11.54Z"/>
+            <path class="like-spark" d="M20 2.2 20.32 3.48 21.6 3.8 20.32 4.12 20 5.4 19.68 4.12 18.4 3.8 19.68 3.48Z"/>
+          </svg>
+        </button>
+
+        <button
+          v-if="post"
+          class="floating-btn comment-action-btn"
+          type="button"
+          @click="scrollToCommentInput"
+          :aria-label="replyTarget ? '编辑回复' : '发表评论'"
+          :title="replyTarget ? '编辑回复' : '发表评论'"
+        >
+          <svg class="action-icon comment-icon" viewBox="0 0 24 24" aria-hidden="true">
+            <path class="comment-fill" d="M20 2H4c-1.1 0-2 .9-2 2v18l4-4h14c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2z"/>
+            <path class="comment-outline" d="M20 2H4c-1.1 0-2 .9-2 2v18l4-4h14c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2z"/>
+          </svg>
+          <span class="floating-badge" v-if="replyTarget">编辑</span>
+        </button>
+
+        <button
+          class="floating-btn back-to-top-btn"
+          type="button"
+          @click="backToTop"
+          @mouseenter="animateBackToTopHover($event, true)"
+          @mouseleave="animateBackToTopHover($event, false)"
+          :class="{ 'visible': showBackToTop }"
+          aria-label="返回顶部"
+          title="返回顶部"
+        >
+          <svg class="action-icon back-icon" viewBox="0 0 24 24" aria-hidden="true">
+            <path class="back-fill" d="M12 4l-8 8h6v8h4v-8h6z"/>
+          </svg>
+        </button>
+      </div>
 
   </div>
 </template>
@@ -221,6 +244,7 @@ import {
 } from '@/api/forumApi'
 import { normalizeFileUrl } from '@/utils/fileUrl'
 import { parsePostMixedV2 } from '@/utils/postContent'
+import { uploadFileApi } from '@/api/fileApi'
 import { gsap, prefersReducedMotion } from '@/plugins/gsapMotion'
 
 const route = useRoute()
@@ -236,10 +260,46 @@ const commentTotal = ref(0)
 const commentPage = ref(1)
 const commentPageSize = ref(5)
 
-const commentDialogVisible = ref(false)
+const commentInputRef = ref(null)
+const commentTextareaRef = ref(null)
 const commentDraft = ref('')
 const replyTarget = ref(null)
+const uploadedImages = ref([])
 const expandedReplyMap = ref({})
+const commentSectionRef = ref(null)
+const isMobile = ref(false)
+const floatingActionsRef = ref(null)
+const showFloatingCommentInput = ref(false)
+const showBackToTop = ref(false)
+const topSentinelRef = ref(null)
+
+const backToTop = () => {
+  // 尝试所有可能的滚动容器
+  const containers = [document.documentElement, document.body, document.getElementById('app')]
+  for (const el of containers) {
+    if (el && el.scrollTop > 0) {
+      el.scrollTo({ top: 0, behavior: 'smooth' })
+      return
+    }
+  }
+  window.scrollTo({ top: 0, behavior: 'smooth' })
+}
+
+let topSentinelObserver = null
+
+const checkMobile = () => {
+  isMobile.value = window.innerWidth <= 768
+}
+
+const scrollToCommentInput = () => {
+  if (commentInputRef.value) {
+    commentInputRef.value.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
+    showFloatingCommentInput.value = true
+    nextTick(() => {
+      commentTextareaRef.value?.focus()
+    })
+  }
+}
 
 const resolveImageMeta = (item) => {
   if (typeof item === 'string') {
@@ -370,6 +430,19 @@ const getActionSvg = (eventOrEl) => {
   return buttonEl.querySelector('svg.action-icon')
 }
 
+const animateBackToTopHover = (eventOrEl, entering) => {
+  if (prefersReducedMotion()) return
+  const svg = getActionSvg(eventOrEl)
+  if (!svg) return
+  gsap.killTweensOf(svg)
+  gsap.to(svg, {
+    scale: entering ? 1.2 : 1,
+    duration: entering ? 0.2 : 0.15,
+    ease: entering ? 'back.out(2)' : 'power2.out',
+    transformOrigin: '50% 50%',
+  })
+}
+
 const animateIconHover = (eventOrEl, entering) => {
   if (prefersReducedMotion()) return
   const svg = getActionSvg(eventOrEl)
@@ -420,18 +493,12 @@ const handleLikeClick = async (event) => {
   await likePost()
 }
 
-const focusInput = () => {
-  commentDialogVisible.value = true
-}
-
-const handleCommentInputClick = (event) => {
-  animateIconTap(event)
-  focusInput()
-}
 
 const startReply = (comment) => {
   replyTarget.value = comment
-  commentDialogVisible.value = true
+  nextTick(() => {
+    commentTextareaRef.value?.focus()
+  })
 }
 
 const flattenReplies = (children, depth = 1) => {
@@ -460,20 +527,81 @@ const toggleReplies = (commentId) => {
   }
 }
 
+const handleImageUpload = async (event) => {
+  const files = event.target.files
+  if (!files || files.length === 0) return
+
+  const imageFiles = Array.from(files).filter(file => file.type.startsWith('image/'))
+  if (imageFiles.length === 0) {
+    ElMessage.warning('请选择图片文件')
+    return
+  }
+
+  // 限制上传数量
+  if (uploadedImages.value.length + imageFiles.length > 9) {
+    ElMessage.warning('最多上传9张图片')
+    return
+  }
+
+  // 显示上传进度提示
+  const loading = ElMessage.loading({
+    message: `正在上传 ${imageFiles.length} 张图片...`,
+    duration: 0,
+  })
+
+  try {
+    const newImages = []
+    for (const file of imageFiles) {
+      const formData = new FormData()
+      formData.append('file', file)
+
+      const res = await uploadFileApi(formData)
+      const url = res?.data?.url || res?.url || res?.data?.data?.url
+      if (url) {
+        newImages.push({ file, url, previewUrl: URL.createObjectURL(file) })
+      }
+    }
+    uploadedImages.value = [...uploadedImages.value, ...newImages]
+    ElMessage.success(`上传成功 ${newImages.length} 张图片`)
+  } catch (err) {
+    ElMessage.error('图片上传失败，请重试')
+  } finally {
+    loading.close()
+    // Reset input to allow re-uploading same files
+    event.target.value = ''
+  }
+}
+
 const cancelComment = () => {
-  commentDialogVisible.value = false
   commentDraft.value = ''
+  replyTarget.value = null
+  uploadedImages.value = []
+}
+
+const removeUploadedImage = (index) => {
+  const img = uploadedImages.value[index]
+  if (img.previewUrl) {
+    URL.revokeObjectURL(img.previewUrl)
+  }
+  uploadedImages.value.splice(index, 1)
+}
+
+const cancelReplyTarget = () => {
   replyTarget.value = null
 }
 
 const submitComment = async () => {
   const content = String(commentDraft.value || '').trim()
-  if (!content) {
-    ElMessage.warning('请输入评论内容')
+  if (!content && uploadedImages.value.length === 0) {
+    ElMessage.warning('请输入评论内容或上传图片')
     return
   }
 
-  const payload = replyTarget.value ? { content, parentId: replyTarget.value.id } : { content }
+  const imageUrls = uploadedImages.value.map(img => img.url)
+  const payload = replyTarget.value
+    ? { content, parentId: replyTarget.value.id, imageUrls }
+    : { content, imageUrls }
+
   await addForumCommentApi(postId.value, payload)
   ElMessage.success('评论成功')
   cancelComment()
@@ -545,69 +673,100 @@ onMounted(async () => {
         .from('.comment-card', { autoAlpha: 0, y: 10, stagger: 0.04, duration: 0.2, clearProps: clearAll }, '-=0.1')
     }, detailMotionRoot.value)
   }
+
+  // 检测移动端
+  checkMobile()
+  window.addEventListener('resize', checkMobile)
+
+  // 用 IntersectionObserver 监视顶部哨兵元素，哨兵不可见时显示返回顶部按钮
+  if (topSentinelRef.value) {
+    topSentinelObserver = new IntersectionObserver(
+      ([entry]) => { showBackToTop.value = !entry.isIntersecting },
+      { threshold: 0 }
+    )
+    topSentinelObserver.observe(topSentinelRef.value)
+  }
 })
 
 onBeforeUnmount(() => {
   detailMotionCtx?.revert()
   detailMotionCtx = null
+  window.removeEventListener('resize', checkMobile)
+  topSentinelObserver?.disconnect()
+  topSentinelObserver = null
 })
 </script>
 
 <style scoped>
+/* ============ 基础样式 ============ */
+.detail-top-sentinel {
+  height: 0;
+  width: 0;
+  pointer-events: none;
+}
+
 .detail-page {
   min-height: 100vh;
-  background: #fdf8f3;
+  background: #f8f5f0;
   color: #2f2623;
-  padding-bottom: 74px;
 }
 
 .detail-topbar {
   position: sticky;
   top: 0;
   z-index: 20;
-  height: 52px;
+  height: 54px;
   background: #fdf8f3;
   display: flex;
-  justify-content: space-between;
+  justify-content: center;
   align-items: center;
-  padding: 0 12px;
-  border-bottom: 1px solid rgba(210, 190, 178, 0.8);
+  padding: 0 16px;
+  border-bottom: 1px solid rgba(210, 190, 178, 0.6);
 }
 
-.back-btn,
-.follow-btn,
-.share-btn {
+.back-btn {
   border: 0;
   background: rgba(255, 252, 248, 0.9);
   border-radius: 10px;
-  height: 32px;
-  padding: 0 12px;
+  height: 34px;
+  padding: 0 14px;
   font-size: 14px;
   color: #5a4b46;
+  cursor: pointer;
+  transition: all 0.2s ease;
 }
 
-.top-actions {
-  display: flex;
-  gap: 8px;
+.back-btn:hover {
+  background: rgba(255, 240, 230, 1);
+  transform: scale(1.05);
 }
 
+/* ============ 内容区域 ============ */
 .detail-content {
-  padding: 10px 12px;
+  max-width: 1200px;
+  margin: 0 auto;
+  padding: 16px 12px;
   display: flex;
-  flex-direction: column;
-  gap: 10px;
+  gap: 20px;
 }
 
 .post-main {
-  background: linear-gradient(180deg, rgba(255, 255, 253, 0.98), rgba(252, 248, 244, 0.98));
-  border: 1px solid rgba(210, 190, 178, 0.95);
-  border-radius: 22px;
-  padding: 16px;
-  box-shadow: 0 10px 30px rgba(166, 139, 117, 0.09);
+  flex: 1;
+  background: #fff;
+  border: 1px solid rgba(210, 190, 178, 0.8);
+  border-radius: 18px;
+  padding: 24px 20px;
+  box-shadow: 0 4px 20px rgba(166, 139, 117, 0.06);
+}
+
+.comment-sidebar {
+  width: 360px;
+  flex-shrink: 0;
 }
 
 .skeleton-panel {
-  min-height: 380px;
+  min-height: 420px;
+  width: 100%;
 }
 
 .skeleton-block,
@@ -843,7 +1002,7 @@ onBeforeUnmount(() => {
   border: 1px solid rgba(210, 190, 178, 0.95);
   border-radius: 22px;
   padding: 16px;
-  box-shadow: 0 10px 30px rgba(166, 139, 117, 0.09);
+  margin-bottom: 16px;
 }
 
 .comment-section h2 {
@@ -996,92 +1155,7 @@ onBeforeUnmount(() => {
   justify-content: center;
 }
 
-.bottom-bar {
-  position: fixed;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  height: 62px;
-  background: rgba(253, 248, 243, 0.97);
-  border-top: 1px solid rgba(210, 190, 178, 0.8);
-  display: grid;
-  grid-template-columns: repeat(2, auto);
-  gap: 6px;
-  align-items: center;
-  justify-content: flex-end;
-  padding: 0 8px;
-  z-index: 30;
-  backdrop-filter: blur(8px);
-}
-
-.comment-input {
-  border: 0;
-  height: 38px;
-  border-radius: 10px;
-  background: rgba(255, 248, 243, 0.9);
-  border: 1px solid rgba(226, 213, 202, 0.9);
-  text-align: left;
-  padding: 0 12px;
-  color: #8e7d74;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  cursor: pointer;
-}
-
-.metric-btn {
-  border: 0;
-  height: 38px;
-  min-width: 54px;
-  border-radius: 10px;
-  background: rgba(255, 248, 243, 0.9);
-  color: #5a4b46;
-  font-size: 13px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 4px;
-  cursor: pointer;
-}
-
-.input-icon {
-  font-size: 14px;
-}
-
-.metric-icon {
-  font-size: 14px;
-}
-
-
-.icon-action-btn {
-  position: relative;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 48px;
-  min-width: 48px;
-  height: 48px;
-  padding: 0;
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.78);
-  box-shadow: inset 0 0 0 1px rgba(91, 110, 128, 0.08), 0 8px 18px rgba(24, 39, 75, 0.08);
-  transition: transform 0.2s ease, box-shadow 0.2s ease, background 0.2s ease;
-}
-
-.icon-action-btn .action-icon {
-  width: 22px;
-  height: 22px;
-  transition: transform 0.2s ease, color 0.2s ease, filter 0.2s ease;
-}
-
-.icon-action-btn:hover,
-.icon-action-btn:focus-visible {
-  background: rgba(255, 228, 214, 0.55);
-  box-shadow: inset 0 0 0 1px rgba(213, 106, 79, 0.2),
-              0 8px 20px rgba(213, 106, 79, 0.1);
-}
-
-/* ── 评论气泡图标 ── */
+/* 评论气泡图标 */
 .comment-icon {
   overflow: visible;
 }
@@ -1109,7 +1183,7 @@ onBeforeUnmount(() => {
 .comment-input:hover .comment-outline { stroke: #d49b8a; }
 .comment-input:hover .comment-dot { fill: #d49b8a; }
 
-/* ── 心形点赞图标 ── */
+/* 心形点赞图标 */
 .like-icon {
   overflow: visible;
 }
@@ -1159,7 +1233,7 @@ onBeforeUnmount(() => {
               0 8px 22px rgba(213, 106, 79, 0.22);
 }
 
-.reply-target {
+.reply-target-bar {
   margin-bottom: 8px;
   font-size: 12px;
   color: #8e7d74;
@@ -1208,283 +1282,389 @@ onBeforeUnmount(() => {
   justify-content: center;
   padding: 8px;
 }
-</style>
 
-<style scoped>
-/* Third-pass alignment acceptance for post detail page */
-.detail-page {
-  background: var(--surface-1, #f5f5f7);
-  color: var(--ink, #1d1d1f);
+/* ============ 评论输入区域 ============ */
+.comment-input-section {
+  position: sticky;
+  bottom: 0;
+  background: linear-gradient(to top, rgba(255, 255, 255) 0%, rgba(255, 255, 255) 95%, rgba(255, 255, 255, 0) 100%);
+  padding: 16px;
+  border-top: 1px solid rgba(227, 227, 234, 0.6);
+  z-index: 40;
 }
 
-.detail-topbar {
-  height: 56px;
-  padding: 0 14px;
-  background: color-mix(in srgb, var(--surface-1, #f5f5f7) 88%, white 12%);
-  border-bottom: 1px solid var(--divider-soft, #e5e5ea);
-  backdrop-filter: blur(10px);
+.comment-input-section .input-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 12px;
+  padding-top: 8px;
 }
 
-.back-btn,
-.metric-btn,
-.comment-input,
-.mini-btn,
-.reply-more,
-.text-btn {
-  transition: background-color 0.18s ease, color 0.18s ease, border-color 0.18s ease, transform 0.18s ease;
+.reply-target-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 12px;
+  padding: 8px 12px;
+  background: rgba(245, 245, 247, 0.8);
+  border-radius: 10px;
+  font-size: 12px;
+  color: #6e6e73;
+  border: 1px solid rgba(227, 227, 234, 0.4);
 }
 
-.back-btn {
-  height: 36px;
-  border-radius: 999px;
-  border: 1px solid var(--hairline, #d2d2d7);
-  background: var(--canvas, #fff);
-  color: var(--ink, #1d1d1f);
+.reply-target-bar .reply-to-label {
+  font-weight: 500;
+  color: #6e6e73;
+}
+
+.reply-target-bar .reply-user {
+  color: #0066cc;
   font-weight: 600;
 }
 
-.back-btn:hover {
-  background: var(--surface-2, #fafafa);
+.reply-target-bar .cancel-reply-btn {
+  margin-left: auto;
+  background: none;
+  border: 1px solid rgba(109, 110, 115, 0.2);
+  border-radius: 999px;
+  padding: 4px 10px;
+  font-size: 12px;
+  color: #6e6e73;
+  cursor: pointer;
+  transition: all 0.2s ease;
 }
 
-.back-btn:focus-visible,
-.metric-btn:focus-visible,
-.comment-input:focus-visible,
-.mini-btn:focus-visible,
-.reply-more:focus-visible,
-.text-btn:focus-visible {
-  outline: none;
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--primary, #0066cc) 28%, transparent);
+.reply-target-bar .cancel-reply-btn:hover {
+  background: rgba(0, 102, 204, 0.08);
+  border-color: rgba(0, 102, 204, 0.3);
+  color: #0066cc;
 }
 
-.detail-content {
-  max-width: 860px;
-  margin: 0 auto;
-  padding: 12px 14px;
+.comment-input-container {
+  display: flex;
+  flex-direction: column;
   gap: 12px;
 }
 
-.post-main,
-.comment-section {
-  background: var(--canvas, #fff);
-  border: 1px solid var(--hairline, #e0e0e0);
-  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.06);
+.input-with-image {
+  display: flex;
+  gap: 12px;
+  align-items: flex-end;
 }
 
-.author-name,
-.post-title,
-.comment-name {
-  color: var(--ink, #1d1d1f);
+.comment-textarea {
+  flex: 1;
+  min-height: 48px;
+  max-height: 120px;
+  padding: 10px 44px 10px 14px;
+  border-radius: 10px;
+  border: 1px solid rgba(227, 227, 234, 0.6);
+  background: rgba(255, 255, 255, 0.95);
+  font-size: 14px;
+  line-height: 1.6;
+  resize: none;
+  outline: none;
+  color: #1d1d1f;
+  transition: border-color 0.2s ease, box-shadow 0.2s ease;
 }
 
-.time-text,
-.comment-time,
-.post-meta,
-.reply-target,
-.empty {
-  color: var(--ink-muted, #6e6e73);
+.comment-textarea::placeholder {
+  color: #86868b;
 }
 
-.post-title {
-  margin-top: 12px;
-  font-size: clamp(24px, 4.3vw, 30px);
-  line-height: 1.28;
-  letter-spacing: -0.01em;
+.comment-textarea:focus {
+  border-color: rgba(0, 102, 204, 0.4);
+  box-shadow: 0 0 0 2px rgba(0, 102, 204, 0.1);
 }
 
-.post-text,
-.comment-body {
-  color: var(--ink, #1d1d1f);
-}
-
-.comment-section h2 {
-  margin-bottom: 10px;
-  color: var(--ink, #1d1d1f);
-  font-size: clamp(19px, 3.2vw, 23px);
-}
-
-.comment-card {
-  border-top-color: var(--divider-soft, #ececf0);
-}
-
-.comment-body,
-.reply-preview {
-  background: var(--surface-2, #fafafa);
-}
-
-.mini-btn,
-.reply-more,
-.text-btn {
-  color: var(--primary, #0066cc);
-}
-
-.mini-btn:hover,
-.reply-more:hover,
-.text-btn:hover {
-  color: color-mix(in srgb, var(--primary, #0066cc) 84%, black 16%);
-}
-
-.mini-btn.danger {
-  color: #d84f45;
-}
-
-.bottom-bar {
-  min-height: 64px;
-  height: auto;
-  background: color-mix(in srgb, var(--canvas, #fff) 92%, white 8%);
-  border-top: 1px solid var(--divider-soft, #e5e5ea);
-  padding: 8px;
-  padding-bottom: calc(8px + env(safe-area-inset-bottom));
-  grid-template-columns: repeat(2, auto);
-  justify-content: flex-end;
-}
-
-.comment-input,
-.metric-btn {
+.image-upload-btn {
+  position: relative;
+  width: 40px;
   height: 40px;
-  border-radius: 12px;
-  border: 1px solid var(--hairline, #e0e0e0);
-  background: var(--canvas, #fff);
-  color: var(--ink, #1d1d1f);
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.8);
+  border: 1px solid rgba(227, 227, 234, 0.6);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: all 0.2s ease;
+  overflow: hidden;
+  flex-shrink: 0;
 }
 
-.comment-input:hover,
-.metric-btn:hover {
-  background: var(--surface-2, #fafafa);
+.image-upload-btn:hover {
+  background: rgba(245, 245, 247, 1);
+  border-color: rgba(0, 102, 204, 0.3);
 }
 
-.metric-btn:active,
-.comment-input:active {
-  transform: translateY(1px);
+.image-upload-btn .upload-icon {
+  width: 20px;
+  height: 20px;
+  fill: #6e6e73;
+  transition: fill 0.2s ease;
 }
 
-.metric-icon,
-.input-icon {
-  font-size: 13px;
+.image-upload-btn:hover .upload-icon {
+  fill: #0066cc;
 }
 
-@media (max-width: 960px) {
-  .detail-content {
-    max-width: 760px;
-  }
+.image-upload-btn input[type="file"] {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  cursor: pointer;
 }
 
+.upload-preview-images {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 8px;
+}
+
+.upload-preview-item {
+  position: relative;
+  width: 56px;
+  height: 56px;
+  border-radius: 10px;
+  overflow: hidden;
+  border: 1px solid rgba(227, 227, 234, 0.6);
+  background: #f5f5f7;
+}
+
+.upload-preview-item img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.upload-preview-item .remove-image {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: #0066cc;
+  color: #fff;
+  border: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 12px;
+  cursor: pointer;
+  box-shadow: 0 2px 8px rgba(0, 102, 204, 0.3);
+  transition: all 0.2s ease;
+}
+
+.upload-preview-item .remove-image:hover {
+  background: #0052a3;
+  transform: scale(1.1);
+}
+
+.input-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 12px;
+}
+
+.cancel-reply-btn-small {
+  padding: 10px 16px;
+  border-radius: 10px;
+  background: #f5f5f7;
+  border: 1px solid rgba(227, 227, 234, 0.6);
+  color: #6e6e73;
+  font-size: 14px;
+  cursor: pointer;
+  transition: all 0.2s ease;
+  font-weight: 500;
+}
+
+.cancel-reply-btn-small:hover {
+  background: #e8e8ed;
+  border-color: rgba(227, 227, 234, 1);
+  color: #1d1d1f;
+}
+
+.primary-btn {
+  padding: 10px 24px;
+  border-radius: 10px;
+  background: #0066cc;
+  border: none;
+  color: #fff;
+  font-size: 14px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: all 0.25s ease;
+  box-shadow: 0 4px 12px rgba(0, 102, 204, 0.2);
+}
+
+.primary-btn:hover {
+  background: #0052a3;
+  transform: translateY(-1px);
+  box-shadow: 0 6px 16px rgba(0, 102, 204, 0.3);
+}
+
+.primary-btn:active {
+  transform: translateY(0);
+  box-shadow: 0 2px 8px rgba(0, 102, 204, 0.25);
+}
+
+.primary-btn:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+  transform: none;
+  box-shadow: none;
+}
+
+/* ============ 右下角悬浮按钮 ============ */
+.floating-actions {
+  position: fixed;
+  right: 16px;
+  bottom: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  z-index: 50;
+  pointer-events: none;
+}
+
+.floating-btn {
+  pointer-events: auto;
+  position: relative;
+  width: 52px;
+  height: 52px;
+  border-radius: 50%;
+  background: #fff;
+  border: 1px solid rgba(210, 190, 178, 0.6);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.08);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: all 0.25s cubic-bezier(0.34, 1.56, 0.64, 1);
+  padding: 0;
+}
+
+.floating-btn:hover {
+  transform: translateY(-4px);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.12);
+  background: rgba(255, 248, 243, 0.95);
+  border-color: rgba(0, 102, 204, 0.3);
+}
+
+.floating-btn:active {
+  transform: scale(0.96);
+}
+
+.floating-btn .action-icon {
+  width: 24px;
+  height: 24px;
+  fill: none;
+  stroke: #b8a49e;
+  stroke-width: 2;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+  transition: stroke 0.22s ease, fill 0.22s ease;
+}
+
+/* 返回顶部按钮样式 */
+.back-to-top-btn {
+  opacity: 0;
+  visibility: hidden;
+  transform: translateY(12px);
+  transition: all 0.3s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+.back-to-top-btn.visible {
+  opacity: 1;
+  visibility: visible;
+  transform: translateY(0);
+}
+
+.back-to-top-btn .back-fill {
+  fill: none;
+  stroke: #b8a49e;
+  stroke-width: 2.2;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+
+.back-to-top-btn:hover .back-fill {
+  stroke: #0066cc;
+}
+
+.back-to-top-btn:hover {
+  background: rgba(0, 102, 204, 0.08);
+}
+
+.floating-badge {
+  position: absolute;
+  top: -4px;
+  right: -4px;
+  min-width: 28px;
+  height: 20px;
+  background: #0066cc;
+  color: #fff;
+  font-size: 11px;
+  font-weight: 600;
+  border-radius: 999px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 6px;
+  box-shadow: 0 2px 8px rgba(0, 102, 204, 0.4);
+}
+
+/* ============ 响应式布局 ============ */
 @media (max-width: 768px) {
-  .detail-page {
-    padding-bottom: 78px;
+  .detail-content {
+    flex-direction: column;
+    padding: 12px 8px;
   }
 
-  .detail-topbar {
-    padding-inline: 12px;
-    border-bottom: none;
-    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.06);
+  .post-main {
+    width: 100%;
+  }
+
+  .comment-sidebar {
+    width: 100%;
   }
 
   .detail-content {
-    padding-inline: 10px;
+    max-width: 100%;
   }
 
-  .post-main,
-  .comment-section {
-    padding: 14px;
-    border-radius: 18px;
-    border: none;
-    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.06);
+  /* 移动端评论输入区域优化 */
+  .comment-input-section {
+    padding: 12px 16px 16px;
   }
 
-  .author-name {
-    font-size: 16px;
+  .comment-textarea {
+    font-size: 14px;
+    padding: 10px 40px 10px 12px;
   }
 
-  .media-grid {
-    gap: 7px;
+  .image-upload-btn {
+    width: 36px;
+    height: 36px;
   }
 
-  .comment-card {
-    border-top: none;
-    padding: 12px 0;
-    box-shadow: 0 -1px 0 inset rgba(226, 213, 202, 0.3);
+  .image-upload-btn .upload-icon {
+    width: 18px;
+    height: 18px;
   }
 
-  .comment-card:first-of-type {
-    box-shadow: none;
-  }
-
-  .bottom-bar {
-    border-top: none;
-    box-shadow: 0 -2px 8px rgba(0, 0, 0, 0.06);
-  }
-
-  .comment-input {
-    border: none;
-    box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.05);
-  }
-
-  .metric-btn {
-    border: none;
-    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.05);
+  .upload-preview-item {
+    width: 48px;
+    height: 48px;
   }
 }
 
-@media (max-width: 460px) {
-  .bottom-bar {
-    gap: 5px;
-  }
-
-  .metric-btn {
-    min-width: 50px;
-    font-size: 12px;
-  }
-}
-</style>
-
-<style>
-/* 全局覆盖：确保 Element Plus 的图片查看器为固定定位并正确居中 */
-.el-image-viewer__wrapper {
-  position: fixed !important;
-  inset: 0 !important;
-  z-index: 99999 !important;
-}
-.el-image-viewer__canvas {
-  display: flex !important;
-  align-items: center !important;
-  justify-content: center !important;
-  height: 100% !important;
-}
-.el-image-viewer__mask {
-  position: fixed !important;
-  inset: 0 !important;
-}
-</style>
-
-<style>
-/* 增强：让查看器按钮在列表/详情均一致可见 */
-.el-image-viewer__close {
-  right: 18px !important;
-  top: 18px !important;
-  z-index: 100001 !important;
-  width: 44px !important;
-  height: 44px !important;
-  border-radius: 10px !important;
-  background: rgba(255,255,255,0.06) !important;
-  color: #fff !important;
-  display: grid !important;
-  place-items: center !important;
-  box-shadow: 0 8px 18px rgba(0,0,0,0.35) !important;
-}
-.el-image-viewer__close:hover {
-  background: rgba(255,255,255,0.12) !important;
-}
-.el-image-viewer__actions {
-  z-index: 100000 !important;
-  bottom: 28px !important;
-  left: 50% !important;
-  transform: translateX(-50%) !important;
-  background: rgba(0,0,0,0.36) !important;
-  padding: 6px 12px !important;
-  border-radius: 999px !important;
-  display: flex !important;
-  gap: 10px !important;
-  align-items: center !important;
+/* 评论区占位空间，用于为悬浮按钮预留底部空间 */
+.comment-placeholder {
+  height: 100px;
 }
 </style>
